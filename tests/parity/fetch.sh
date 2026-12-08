@@ -7,7 +7,7 @@
 #             (`perl <dir>/exiftool/exiftool`) and, in t/images, corpus files. Licence: same terms
 #             as Perl (GPL or Artistic); used as data and oracle only, no code is copied.
 #   mei       https://github.com/drewnoakes/metadata-extractor-images, commit 7b56b649...: the
-#             jpg/, png/, webp/ and fuzzing/ folders (not the metadata/ folders or *.txt), about
+#             jpg/, png/, webp/, avif/, heic/, heif/ and fuzzing/ folders (not the metadata/ folders or *.txt), about
 #             1 GB, fetched blobless and sparse. Its README: "You are free to use these media
 #             files however you wish."
 set -eu
@@ -43,9 +43,9 @@ if [ ! -e "$dir/mei.ok" ]; then
     git config remote.origin.promisor true
     git config remote.origin.partialclonefilter blob:none
     git config core.sparseCheckout true
-    # Non-cone patterns, the last match wins: the four folders, minus metadata/ folders and *.txt.
+    # Non-cone patterns, the last match wins: the seven folders, minus metadata/ folders and *.txt.
     mkdir -p .git/info
-    printf '%s\n' /jpg/ /png/ /webp/ /fuzzing/ '!metadata/' '!*.txt' > .git/info/sparse-checkout
+    printf '%s\n' /jpg/ /png/ /webp/ /avif/ /heic/ /heif/ /fuzzing/ '!metadata/' '!*.txt' > .git/info/sparse-checkout
     git fetch -q --depth 1 --filter=blob:none origin "$mei_sha"
     git checkout -q FETCH_HEAD
     [ "$(git rev-parse HEAD)" = "$mei_sha" ] || { echo "fetch.sh: mei is not $mei_sha" >&2; exit 1; }
@@ -54,6 +54,6 @@ if [ ! -e "$dir/mei.ok" ]; then
 fi
 
 echo "exiftool t/images: $(find "$dir/exiftool/t/images" -type f | wc -l) files"
-for d in jpg png webp fuzzing; do
+for d in jpg png webp avif heic heif fuzzing; do
   echo "mei $d: $(find "$dir/mei/$d" -type f 2>/dev/null | wc -l) files"
 done

@@ -1,2 +1,5 @@
 # file	key	reason (tab-separated; compare.py skips lines starting with #). Empty: the goal is zero.
 mei__png_Issue_204_(dotnet).png	XMP-xmp:CreateDate	packet starts with a UTF-8 BOM and <?xml : ExifTool ProcessXMP decodes it as UTF-16LE (fmt v for any BOM but FEFF), finds no XMP (Empty XMP); exif-rs reads the UTF-8 packet (docs/parity.md)
+mei__heic_NegativeArraySizeException.HeifReader.processBoxes.heif	Error	pitm box size 6 (< 8-byte header) at 0x45: isobmff Malformed("box size"); ExifTool warns Invalid atom size and stops reading meta; the file has no Exif, XMP or colr
+mei__heic_NegativeArraySizeException.ItemInfoBox.init.heif	Error	first infe size 0x8000001F at 0x95 runs past iinf: isobmff Malformed("box size"); ExifTool skips the >128 MiB infe; the file has no Exif, XMP or colr
+mei__heic_IllegalArgumentException.HeifReader.processBoxes.heif	Error	iloc offset_size 2 (not 0, 4 or 8) at 0x5F: isobmff Malformed("iloc"); ipma at 0x1FC is a 5-byte box and the file is truncated; the file has no Exif, XMP or colr

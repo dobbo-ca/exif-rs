@@ -1,4 +1,5 @@
-//! Container detection and the raw EXIF, XMP and ICC blocks of JPEG, PNG and WebP files.
+//! Container detection and the raw EXIF, XMP and ICC blocks of JPEG, PNG, WebP, HEIF and AVIF
+//! files.
 
 use std::ops::Range;
 use std::sync::atomic::AtomicBool;
@@ -6,6 +7,7 @@ use std::sync::atomic::AtomicBool;
 use crate::budget::Budget;
 use crate::{Error, Limit, Limits};
 
+pub(crate) mod heif;
 pub(crate) mod jpeg;
 pub(crate) mod mpf;
 pub(crate) mod png;
@@ -20,6 +22,13 @@ pub enum Container {
     Png,
     /// WebP (RIFF).
     Webp,
+    /// HEIF or HEIC (ISO-BMFF with a HEIF still-image brand), read only: [`strip`](crate::strip)
+    /// and [`reset_orientation`](crate::reset_orientation) refuse it. The display orientation
+    /// of the file is its `irot` and `imir` properties (`isobmff::Image::transforms`), not the
+    /// Exif Orientation, which is returned as stored.
+    Heif,
+    /// AVIF (ISO-BMFF with the `avif` or `avis` brand), read only, as [`Container::Heif`].
+    Avif,
 }
 
 /// The raw metadata blocks of a file, as stored.
@@ -35,7 +44,9 @@ pub struct Raw {
     /// JPEG extended XMP, the chunks put together by offset (only when they cover the full
     /// length, as ExifTool requires); `None` in other containers.
     pub xmp_extended: Option<Vec<u8>>,
-    /// The ICC profile (JPEG APP2 chunks joined, PNG iCCP inflated, WebP ICCP).
+    /// The ICC profile (JPEG APP2 chunks joined, PNG iCCP inflated, WebP ICCP, the first ICC
+    /// `colr` of the primary image in HEIF and AVIF, or of its first tile for a `grid` without
+    /// one).
     pub icc: Option<Vec<u8>>,
 }
 
@@ -67,7 +78,10 @@ pub(crate) const XMP_SIG: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
 /// Room for what a rewrite adds (a minimal EXIF block and a VP8X chunk need under 64 bytes).
 const OUT_SLACK: usize = 64;
 
-/// Detects the container by its magic bytes only.
+/// Detects the container by its magic bytes only: for HEIF and AVIF, an `ftyp` box at the start
+/// whose major or compatible brands include a HEIF or AVIF still-image brand (`mif1`, `mif2`,
+/// `mif3`, `msf1`, `heic`, `heix`, `heim`, `heis`, `hevc`, `hevx`, `avif`, `avis`, `miaf`). An
+/// MP4 or MOV file is not detected.
 #[must_use]
 pub fn detect(data: &[u8]) -> Option<Container> {
     if data.starts_with(&[0xFF, 0xD8, 0xFF]) {
@@ -77,21 +91,34 @@ pub fn detect(data: &[u8]) -> Option<Container> {
     } else if data.starts_with(b"RIFF") && data.get(8..12).is_some_and(|s| s == b"WEBP") {
         Some(Container::Webp)
     } else {
-        None
+        heif::detect(data)
     }
 }
 
-/// Finds the raw EXIF, XMP and ICC blocks of a JPEG, PNG or WebP file.
+/// Finds the raw EXIF, XMP and ICC blocks of a JPEG, PNG, WebP, HEIF or AVIF file.
+///
+/// In a HEIF, HEIC or AVIF file only the primary image counts: its first `cdsc` Exif item, its
+/// first `cdsc` XMP item and its first ICC `colr` property (a `grid` without one takes that of
+/// its first tile). Exif and XMP of other images, and
+/// further Exif items, are not read. Item data is found by its extents, so a file that ends
+/// early gives [`Error::Truncated`] when `meta` is incomplete. The isobmff limits come from
+/// `limits` (see `docs/limits.md`).
 ///
 /// A file that ends early still gives the blocks that were read. The walk is bounded by
 /// `limits.max_segments`; a copied block by `limits.max_exif_bytes` or `limits.max_xmp_bytes`;
 /// every copy is charged to `limits.max_alloc`. The cancel flag is checked per segment or chunk.
+/// In a HEIF, HEIC or AVIF file `max_segments` is the isobmff box limit, and a damaged Exif or
+/// XMP item gives no block of its kind while the others are still returned (a limit, memory or
+/// cancel error fails the call).
 ///
 /// # Errors
 ///
-/// [`Error::UnknownFormat`] when `data` is not JPEG, PNG or WebP;
-/// [`Error::LimitExceeded`] for `max_segments`, `max_exif_bytes`, `max_xmp_bytes` and
-/// `max_alloc`; [`Error::OutOfMemory`]; [`Error::Cancelled`].
+/// [`Error::UnknownFormat`] when `data` is not JPEG, PNG, WebP, HEIF or AVIF (or a file with a
+/// HEIF brand that has no `meta` box);
+/// [`Error::LimitExceeded`] for `max_segments` (for HEIF and AVIF also every structural limit of
+/// isobmff), `max_exif_bytes`, `max_xmp_bytes` and `max_alloc`; [`Error::Malformed`] and
+/// [`Error::Truncated`] for a damaged HEIF or AVIF structure; [`Error::OutOfMemory`];
+/// [`Error::Cancelled`].
 pub fn extract(data: &[u8], limits: &Limits, cancel: &AtomicBool) -> Result<Raw, Error> {
     let budget = Budget::new(limits, cancel);
     extract_with(data, limits, &budget)
@@ -102,6 +129,7 @@ pub(crate) fn extract_with(data: &[u8], limits: &Limits, budget: &Budget) -> Res
         Container::Jpeg => jpeg::extract(data, limits, budget, Want::ALL),
         Container::Png => png::extract(data, limits, budget, Want::ALL),
         Container::Webp => webp::extract(data, limits, budget, Want::ALL),
+        c @ (Container::Heif | Container::Avif) => heif::extract(data, c, limits, budget),
     }
 }
 

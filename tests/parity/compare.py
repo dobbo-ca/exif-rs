@@ -29,7 +29,12 @@ KEYS = [
 PREFIXES = ("XMP-hdrgm:",)
 # Printed by ExifTool only when requested by name (the second ExifTool command).
 BLOCK_KEYS = ["EXIF:EXIF", "XMP:XMP", "ICC_Profile:ICC_Profile"]
-READ_TYPES = {"JPEG", "PNG", "WEBP"}
+READ_TYPES = {"JPEG", "PNG", "WEBP", "HEIC", "HEIF", "AVIF"}
+# The ftyp brands of HEIF and AVIF still images (src/container/heif.rs).
+HEIF_BRANDS = {
+    b"mif1", b"mif2", b"mif3", b"msf1", b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx",
+    b"avif", b"avis", b"miaf",
+}
 
 
 class Num(str):
@@ -86,6 +91,18 @@ def container(path):
     return "other"
 
 
+def is_heif(path):
+    """True when the file starts with an ftyp box that has a HEIF or AVIF still-image brand."""
+    with open(path, "rb") as f:
+        head = f.read(4096)
+    if head[4:8] != b"ftyp":
+        return False
+    size = int.from_bytes(head[:4], "big")
+    body = head[8:max(size, 8)]
+    brands = {body[:4]} | {body[i:i + 4] for i in range(8, len(body) - 3, 4)}
+    return bool(brands & HEIF_BRANDS)
+
+
 def load_known(path):
     known = {}
     if os.path.exists(path):
@@ -120,8 +137,10 @@ def main():
     stats = {k: Counter() for k in KEYS + BLOCK_KEYS + ["Error"]}
     mismatches, used_known = [], set()
     for name in names:
-        magic = container(os.path.join(in_dir, name))
-        containers[magic] += 1
+        path = os.path.join(in_dir, name)
+        magic = container(path)
+        heif = magic == "other" and is_heif(path)
+        containers["HEIF/AVIF" if heif else magic] += 1
         e = et.get(name, {})
         o = oracle.get(name, {"Error": "missing-from-oracle"})
         file_type = e.get("File:FileType")
@@ -129,8 +148,9 @@ def main():
         err = o.get("Error")
         if err is not None:
             errors[err] += 1
-            # Only a file without JPEG, PNG or WebP magic bytes may be refused, as unknown-format.
-            if err == "unknown-format" and magic == "other":
+            # Only a file without JPEG, PNG, WebP, HEIF or AVIF magic bytes may be refused, as
+            # unknown-format.
+            if err == "unknown-format" and magic == "other" and not heif:
                 skipped += 1
                 continue
             s = stats["Error"]
@@ -163,7 +183,7 @@ def main():
         f"Inputs ExifTool reads as JPEG/PNG/WEBP (File:FileType): {read_types}",
         f"ExifTool File:FileType: {counts(file_types)}",
         f"exif-rs errors: {counts(errors)}",
-        f"Skipped (no JPEG/PNG/WebP magic bytes, unknown-format for exif-rs): {skipped}",
+        f"Skipped (no JPEG/PNG/WebP/HEIF/AVIF magic bytes, unknown-format for exif-rs): {skipped}",
         f"Mismatches: {len(mismatches)} (known differences used: {len(used_known)},"
         f" listed but unused: {len(set(known) - used_known)})",
         "",

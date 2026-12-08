@@ -7,6 +7,10 @@ pub struct Limits {
     /// comes from the input (copies of the EXIF and XMP blocks, parsed values, inflated PNG text,
     /// the output of a rewrite) is charged before it is allocated. More is
     /// [`Error::LimitExceeded`](crate::Error::LimitExceeded)`(`[`Limit::Alloc`](crate::Limit::Alloc)`)`.
+    /// For HEIF, HEIC and AVIF this also covers the isobmff parse, which gets what is left, and
+    /// after it the item graph it keeps (as isobmff reports it in `Heif::stats.alloc`), an owned
+    /// copy of an item that
+    /// isobmff made, and the copies and inflated output of the blocks.
     pub max_alloc: usize,
     /// The most OS threads one call uses, including the calling thread (default
     /// `std::thread::available_parallelism()`). This crate never spawns a thread: every call
@@ -33,6 +37,8 @@ pub struct Limits {
     /// [`Limit::ValueBytes`](crate::Limit::ValueBytes).
     pub max_value_bytes: usize,
     /// The most JPEG segments, PNG chunks or RIFF chunks walked in one file (default 100 000).
+    /// For HEIF, HEIC and AVIF it is the most boxes isobmff visits; the other structural limits
+    /// of isobmff keep its defaults and also give [`Limit::Segments`](crate::Limit::Segments).
     /// [`Limit::Segments`](crate::Limit::Segments).
     pub max_segments: usize,
     /// The most XML elements and attributes parsed in one XMP packet (default 1 000 000).

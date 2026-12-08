@@ -1,7 +1,8 @@
 # CI image: Rust runs here, built with docker buildx on GitHub-hosted runners (ubuntu-24.04 for
 # x86_64, ubuntu-24.04-arm for the native arm64 stages).
 # The crate depends on dobbo-ca/deflate-rs by git rev; a read-only GitHub App token fetches it
-# while that repo is private. Its fetch is the only step that needs the GitHub App token, passed as
+# while that repo is private (the URL rewrite names only that repo; dobbo-ca/isobmff-rs is public
+# and is fetched without a token). Its fetch is the only step that needs the GitHub App token, passed as
 # the BuildKit secret `gh_token` (never a build arg, never written to a layer); every later step
 # runs offline. The fuzz crate's own dependencies (libfuzzer-sys from crates.io) are fetched in the
 # same step.
@@ -26,7 +27,7 @@ COPY Cargo.toml Cargo.lock ./
 COPY tests/fuzz/Cargo.toml tests/fuzz/Cargo.lock tests/fuzz/
 RUN mkdir -p src tests/fuzz/fuzz_targets && touch src/lib.rs \
     && for t in exif xmp jpeg png webp read strip; do touch tests/fuzz/fuzz_targets/$t.rs; done
-RUN --mount=type=secret,id=gh_token git config --global url."https://x-access-token:$(cat /run/secrets/gh_token)@github.com/".insteadOf "https://github.com/" && CARGO_NET_GIT_FETCH_WITH_CLI=true cargo fetch --locked && CARGO_NET_GIT_FETCH_WITH_CLI=true cargo fetch --locked --manifest-path tests/fuzz/Cargo.toml && git config --global --unset-all url."https://x-access-token:$(cat /run/secrets/gh_token)@github.com/".insteadOf \
+RUN --mount=type=secret,id=gh_token git config --global url."https://x-access-token:$(cat /run/secrets/gh_token)@github.com/dobbo-ca/deflate-rs".insteadOf "https://github.com/dobbo-ca/deflate-rs" && CARGO_NET_GIT_FETCH_WITH_CLI=true cargo fetch --locked && CARGO_NET_GIT_FETCH_WITH_CLI=true cargo fetch --locked --manifest-path tests/fuzz/Cargo.toml && git config --global --unset-all url."https://x-access-token:$(cat /run/secrets/gh_token)@github.com/dobbo-ca/deflate-rs".insteadOf \
     && rm -rf src tests/fuzz/fuzz_targets
 
 FROM toolchain AS src

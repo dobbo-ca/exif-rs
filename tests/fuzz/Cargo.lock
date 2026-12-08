@@ -36,6 +36,7 @@ name = "exif"
 version = "0.1.0"
 dependencies = [
  "deflate",
+ "isobmff",
 ]
 
 [[package]]
@@ -62,6 +63,11 @@ dependencies = [
  "libc",
  "r-efi",
 ]
+
+[[package]]
+name = "isobmff"
+version = "0.1.0"
+source = "git+https://github.com/dobbo-ca/isobmff-rs?rev=18ad8443e018bde0e2f4aacefe0349da49c94c84#18ad8443e018bde0e2f4aacefe0349da49c94c84"
 
 [[package]]
 name = "jobserver"

@@ -4,9 +4,11 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
 license = "Apache-2.0"
-description = "EXIF and XMP metadata: read, strip and rewrite in JPEG, PNG and WebP. Pure Rust, bounded on hostile input."
+description = "EXIF and XMP metadata: read, strip and rewrite in JPEG, PNG and WebP; read in HEIF and AVIF. Pure Rust, bounded on hostile input."
 publish = false
 
 [dependencies]
 # zlib inflate for PNG zTXt and compressed iTXt chunks (docs/dependencies.md).
 deflate = { git = "https://github.com/dobbo-ca/deflate-rs", rev = "211232f521f4378efd74f224df2fc05213cec94a" }
+# The item graph of HEIF, HEIC and AVIF files (docs/dependencies.md). Public repository.
+isobmff = { git = "https://github.com/dobbo-ca/isobmff-rs", rev = "18ad8443e018bde0e2f4aacefe0349da49c94c84" }
