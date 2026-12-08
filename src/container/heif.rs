@@ -29,7 +29,8 @@ pub(crate) fn detect(data: &[u8]) -> Option<Container> {
     let body = data.get(8..size.min(data.len()))?;
     let major = body.get(..4)?;
     let minor = body.get(4..8)?;
-    let compatible = body.get(8..).unwrap_or_default().chunks_exact(4);
+    let (compatible, _) = body.get(8..).unwrap_or_default().as_chunks::<4>();
+    let compatible = compatible.iter().map(|c| c.as_slice());
     let mut brands = std::iter::once(major).chain(compatible);
     if !brands.clone().any(|b| BRANDS.contains(&b)) {
         return None;
