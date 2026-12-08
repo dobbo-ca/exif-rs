@@ -5,10 +5,12 @@
 | Crate | Source | Why |
 |---|---|---|
 | `deflate` | `dobbo-ca/deflate-rs`, git, pinned by rev (owner crate) | zlib inflate for PNG `zTXt`, compressed `iTXt` (XMP) and `iCCP`, called as `deflate::zlib::decode_limit` under the remaining `max_alloc` budget. Writing an inflater here would duplicate a crate we own and fuzz. |
+| `isobmff` | `dobbo-ca/isobmff-rs`, git, pinned by rev (owner crate, public repository) | The item graph of HEIF, HEIC and AVIF (`ftyp`, `meta`, `mini`, `iinf`, `iloc`, `iref`, `iprp`): `isobmff::parse` and `Heif::metadata` give the Exif and XMP bytes of the primary image, and the `colr` property gives the ICC profile. That is a parser we own and fuzz; writing a second one here would duplicate it. Its `Limits` are set from ours (docs/limits.md). |
 
 Nothing else: no C dependency, no `-sys` crate, no `cc`/`bindgen`, no proc macro, no XML crate (the
 XMP reader is small and tolerant by design, see design.md). CI fetches the private git dependency
-with a read-only GitHub App token (`repositories: deflate-rs`).
+with a read-only GitHub App token (`repositories: deflate-rs`); isobmff-rs is public and needs no
+token of its own. `isobmff::write_avif` is used by the tests to build AVIF files.
 
 ## Test-only
 

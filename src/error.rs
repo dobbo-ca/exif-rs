@@ -29,7 +29,9 @@ pub enum Limit {
 /// match on the limit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
-    /// The input is not a JPEG, PNG or WebP file. ([`Exif::parse`](crate::Exif::parse) gives
+    /// The input is not a JPEG, PNG, WebP, HEIF or AVIF file, or it is a HEIF or AVIF file and
+    /// the call is [`strip`](crate::strip) or [`reset_orientation`](crate::reset_orientation),
+    /// which do not rewrite those. ([`Exif::parse`](crate::Exif::parse) gives
     /// [`Error::Malformed`] for a block that is not a TIFF header.)
     UnknownFormat,
     /// The input ends inside a structure that the operation needs (for example a JPEG segment

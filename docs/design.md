@@ -1,15 +1,16 @@
 # Design
 
-exif-rs reads EXIF and XMP metadata and strips or rewrites it in JPEG, PNG and WebP files. It is
-a new crate (no Go original). ExifTool 13.64 is the CI oracle (docs/parity.md).
+exif-rs reads EXIF and XMP metadata and strips or rewrites it in JPEG, PNG and WebP files, and
+reads it (read only) in HEIF, HEIC and AVIF files. It is a new crate (no Go original). ExifTool
+13.64 is the CI oracle (docs/parity.md).
 
 ```
  file bytes ──► container layer ──► Raw { exif, xmp, xmp_extended, icc }
  (JPEG/PNG/WebP)  src/container/          │
-                                          ├─► Exif::parse  (src/tiff.rs, src/exif.rs)
- HEIF/AVIF later: isobmff-rs gives        └─► Xmp::parse   (src/xmp.rs)
- (exif bytes, xmp bytes) ─────────────────────▲
+ (HEIF/AVIF: isobmff gives the items,     ├─► Exif::parse  (src/tiff.rs, src/exif.rs)
+  src/container/heif.rs)                  └─► Xmp::parse   (src/xmp.rs)
  file bytes ──► strip / reset_orientation (src/rewrite.rs + src/container/*) ──► new file bytes
+                (JPEG, PNG, WebP only: HEIF and AVIF give UnknownFormat)
 ```
 
 ## Rules for all code
@@ -41,14 +42,14 @@ pub fn read(data: &[u8], limits: &Limits, cancel: &AtomicBool) -> Result<Metadat
 // LimitExceeded, Cancelled and OutOfMemory are returned. One Budget for the whole call.
 
 // src/container/mod.rs
-pub enum Container { Jpeg, Png, Webp }
-pub fn detect(data: &[u8]) -> Option<Container>;           // by magic bytes only
+pub enum Container { Jpeg, Png, Webp, Heif, Avif }
+pub fn detect(data: &[u8]) -> Option<Container>;           // by magic bytes only (ftyp brands for Heif, Avif)
 pub struct Raw {
     pub container: Container,
     pub exif: Option<Vec<u8>>,          // starts at the TIFF header ("Exif\0\0" removed)
     pub xmp: Option<Vec<u8>>,           // the standard packet, as stored
     pub xmp_extended: Option<Vec<u8>>,  // JPEG extended XMP, chunks put together; else None
-    pub icc: Option<Vec<u8>>,           // ICC profile (JPEG APP2 chunks joined, PNG iCCP inflated, WebP ICCP)
+    pub icc: Option<Vec<u8>>,           // ICC profile (JPEG APP2 chunks joined, PNG iCCP inflated, WebP ICCP, HEIF/AVIF colr)
 }
 pub fn extract(data: &[u8], limits: &Limits, cancel: &AtomicBool) -> Result<Raw, Error>;
 pub(crate) fn extract_with(data: &[u8], limits: &Limits, budget: &Budget) -> Result<Raw, Error>;
@@ -190,6 +191,31 @@ with `<` after optional whitespace and BOM.
 - **WebP**: `RIFF` size `WEBP`, then chunks (FourCC, u32 LE size, data, pad byte when odd).
   `EXIF` (an `Exif\0\0` prefix is removed), `XMP ` (or `XMP\0`, which some writers use and
   ExifTool reads), `ICCP`.
+
+- **HEIF, HEIC and AVIF** (read only; `src/container/heif.rs`): `detect` takes a file whose first
+  box is `ftyp` and whose major or compatible brands include one of `mif1`, `mif2`, `mif3`
+  (the `mini` box), `msf1`, `heic`, `heix`, `heim`, `heis`, `hevc`, `hevx`, `avif`, `avis`,
+  `miaf`; it is `Container::Avif` when the brands include `avif` or `avis` (or the minor version
+  is `avif`, a `mini` file), else `Container::Heif`. An MP4 or MOV (`isom`, `mp42`, `qt  `) is
+  not detected. `isobmff::parse` (dobbo-ca/isobmff-rs, which owns the item graph) gives the
+  items; the primary image (`pitm`) is the only image read:
+  - Exif: the first `cdsc` Exif item, from the TIFF header (`Heif::metadata` skips the
+    `exif_tiff_header_offset`).
+  - XMP: the first `cdsc` XMP (`mime` `application/rdf+xml`) item, as stored.
+  - ICC: the first `colr` property of the primary item with type `prof` or `rICC`, copied from
+    the file.
+  Further Exif or XMP items, and the metadata of thumbnails, auxiliary and other top-level
+  images, are not read. A file without a primary image (an image sequence, no `pitm`) gives no
+  blocks. In a `mini` box (AVIF `mif3`) the Exif and XMP items are zlib streams when its
+  `exif_xmp_compressed` flag is set (the `deflate` content encoding); they are inflated with
+  `deflate::zlib::decode_limit` under the remaining budget and the byte limit of each block, and
+  a stream that does not inflate gives no block. A file with a HEIF brand but no `meta` or
+  `mini` box is `UnknownFormat`.
+  The Exif Orientation is returned as stored. A HEIF or AVIF reader ignores it: the display
+  orientation of these files is the `irot` and `imir` properties (`isobmff::Image::transforms`,
+  anticlockwise rotation, then mirror), and an encoder that carries the orientation puts it there
+  and not in the Exif. exif-rs does not map one to the other. `strip` and `reset_orientation`
+  refuse HEIF and AVIF with `Error::UnknownFormat`: originals are never rewritten.
 
 The TIFF header check takes only the byte order (`II` / `MM`) and an IFD0 offset of at least 8:
 a wrong magic number (not 42) is accepted, as ExifTool does (it only warns). `read` of a JPEG

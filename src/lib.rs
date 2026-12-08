@@ -1,10 +1,14 @@
-//! EXIF and XMP metadata: read it, strip it, or rewrite it, in JPEG, PNG and WebP files.
+//! EXIF and XMP metadata: read it, strip it, or rewrite it, in JPEG, PNG and WebP files; read it
+//! in HEIF, HEIC and AVIF files.
 //!
 //! The container layer ([`extract`]) finds the EXIF block, the XMP packet and the ICC profile;
-//! [`Exif::parse`] and [`Xmp::parse`] take those bytes from any container (HEIF and AVIF will give
-//! them through isobmff-rs). [`strip`] and [`reset_orientation`] write a new file and never change
-//! the image data bytes. Offsets in the input are never trusted: the IFD walk is bounded (cycle
-//! detection, entry, depth and byte limits) and no call panics on any input.
+//! [`Exif::parse`] and [`Xmp::parse`] take those bytes from any container. HEIF, HEIC and AVIF
+//! (the primary image's Exif, XMP and ICC profile, through isobmff) are read only: [`strip`] and
+//! [`reset_orientation`] refuse them with [`Error::UnknownFormat`], and the Exif Orientation is
+//! returned as stored (the display orientation of these files is their `irot` and `imir`
+//! properties). [`strip`] and [`reset_orientation`] write a new JPEG, PNG or WebP file and never
+//! change the image data bytes. Offsets in the input are never trusted: the IFD walk is bounded
+//! (cycle detection, entry, depth and byte limits) and no call panics on any input.
 //!
 //! # Example
 //!
@@ -92,17 +96,18 @@ pub struct Metadata {
     pub xmp: Option<Xmp>,
 }
 
-/// Reads the metadata of a JPEG, PNG or WebP file: [`extract`], then [`Exif::parse`] and
-/// [`Xmp::parse`] on what it found, with one budget for the whole call.
+/// Reads the metadata of a JPEG, PNG, WebP, HEIF or AVIF file: [`extract`], then
+/// [`Exif::parse`] and [`Xmp::parse`] on what it found, with one budget for the whole call.
 ///
 /// A malformed EXIF block or XMP packet gives `None` for that part (its raw bytes stay in
 /// [`Metadata::raw`]); the other part is still read.
 ///
 /// # Errors
 ///
-/// [`Error::UnknownFormat`] when `data` is not JPEG, PNG or WebP (an invalid structure after
-/// the magic bytes ends the walk, it is not an error); [`Error::LimitExceeded`] for any
-/// [`Limits`] field;
+/// [`Error::UnknownFormat`] when `data` is not JPEG, PNG, WebP, HEIF or AVIF (an invalid
+/// structure after the magic bytes ends the walk of a JPEG, PNG or WebP file, it is not an
+/// error; a damaged HEIF or AVIF file is [`Error::Truncated`] or [`Error::Malformed`]);
+/// [`Error::LimitExceeded`] for any [`Limits`] field;
 /// [`Error::OutOfMemory`]; [`Error::Cancelled`].
 pub fn read(data: &[u8], limits: &Limits, cancel: &AtomicBool) -> Result<Metadata, Error> {
     let budget = Budget::new(limits, cancel);

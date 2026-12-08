@@ -6,7 +6,7 @@
 #   xmp    [selector byte][packet], see fuzz_targets/xmp.rs
 #   jpeg, png, webp   small files with EXIF, XMP and more (unknown chunks, bytes after IEND or
 #                     the RIFF size, a short RIFF size); the image data is a stub
-#   read   all the container seeds
+#   read   all the container seeds, and HEIF and AVIF files (ftyp, meta, mdat; no target of their own)
 #   strip  [selector byte][file] for every container seed, five selectors each
 set -eu
 out=${1:?usage: make-seeds.sh <out-dir>}
@@ -180,4 +180,65 @@ for d in jpeg png webp; do
     for s in 0 3 7 43 59; do { bytes "$s"; cat "$f"; } > "$out/strip/$s-$n"; done
   done
 done
+
+# ---- read only: HEIF and AVIF. A box is [size][type][payload]; bxs <type> makes one from stdin.
+# meta holds hdlr, pitm, iinf (three infe: av01, Exif, XMP), iloc, iprp (ispe, av1C, colr prof,
+# ipma) and iref (two cdsc); mdat holds the 4 stub data bytes, the Exif item (offset 0, then the
+# TIFF block) and the XMP packet. No pixel is decoded, so the data is a stub.
+bxs() {
+  f=$(mktemp "$t/bx.XXXXXX")
+  cat > "$f"
+  be32 $(($(size "$f") + 8))
+  printf '%s' "$1"
+  cat "$f"
+  rm -f "$f"
+}
+# heif_meta <offsets of the three items in the file>: the payload of meta (its sizes do not
+# depend on the offsets).
+heif_meta() {
+  be32 0
+  { be32 0; be32 0; printf 'pict'; bytes 0 0 0 0 0 0 0 0 0 0 0 0 0; } | bxs hdlr
+  { be32 0; be16 1; } | bxs pitm
+  {
+    be32 0; be16 3
+    { bytes 2 0 0 0; be16 1; be16 0; printf 'av01'; bytes 0; } | bxs infe
+    { bytes 2 0 0 0; be16 2; be16 0; printf 'Exif'; bytes 0; } | bxs infe
+    { bytes 2 0 0 0; be16 3; be16 0; printf 'mime'; bytes 0; printf 'application/rdf+xml'; bytes 0; } | bxs infe
+  } | bxs iinf
+  {
+    be32 0; bytes 68 0; be16 3
+    be16 1; be16 0; be16 1; be32 "$1"; be32 4
+    be16 2; be16 0; be16 1; be32 "$2"; be32 "$(size "$t/exif.item")"
+    be16 3; be16 0; be16 1; be32 "$3"; be32 "$(size "$t/a.xmp")"
+  } | bxs iloc
+  {
+    {
+      { be32 0; be32 16; be32 8; } | bxs ispe
+      bytes 129 0 12 0 | bxs av1C
+      { printf 'prof'; printf 'dummyicc'; } | bxs colr
+    } | bxs ipco
+    { be32 0; be32 1; be16 1; bytes 3 1 130 3; } | bxs ipma
+  } | bxs iprp
+  {
+    be32 0
+    { be16 2; be16 1; be16 1; } | bxs cdsc
+    { be16 3; be16 1; be16 1; } | bxs cdsc
+  } | bxs iref
+}
+{ be32 0; cat "$t/le.tiff"; } > "$t/exif.item"
+{ printf 'avif'; be32 0; printf 'avifmif1miaf'; } | bxs ftyp > "$t/ftyp.avif"
+{ printf 'heic'; be32 0; printf 'heicmif1miaf'; } | bxs ftyp > "$t/ftyp.heic"
+heif_meta 0 0 0 | bxs meta > "$t/meta0"
+base=$(($(size "$t/ftyp.avif") + $(size "$t/meta0") + 8))
+off2=$((base + 4))
+off3=$((off2 + $(size "$t/exif.item")))
+{ bytes 18 0 10 0; cat "$t/exif.item" "$t/a.xmp"; } | bxs mdat > "$t/mdat"
+heif_meta "$base" "$off2" "$off3" | bxs meta > "$t/meta"
+for b in avif heic; do cat "$t/ftyp.$b" "$t/meta" "$t/mdat" > "$out/read/heif-full.$b"; done
+# The ftyp and meta only (every item runs past the end), cuts, and an MP4 ftyp (not read).
+cat "$t/ftyp.avif" "$t/meta" > "$out/read/heif-no-mdat.avif"
+head -c 120 "$out/read/heif-full.avif" > "$out/read/heif-cut.avif"
+head -c 300 "$out/read/heif-full.heic" > "$out/read/heif-cut.heic"
+{ be32 16; printf 'ftypisom'; be32 0; } > "$out/read/heif-mp4.mp4"
+
 echo "seeds: $(find "$out" -type f | wc -l) files in $out"

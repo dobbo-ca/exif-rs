@@ -1,9 +1,11 @@
 # exif-rs
 
-Reads EXIF and XMP metadata, and strips or rewrites it, in JPEG, PNG and WebP files. Pure Rust, no
-C dependencies, `#![forbid(unsafe_code)]`, bounded on hostile input. HEIF and AVIF come later
-through isobmff-rs, which hands the exif and xmp bytes to `Exif::parse` and `Xmp::parse`.
-ExifTool 13.64 is the parity oracle in CI.
+Reads EXIF and XMP metadata, and strips or rewrites it, in JPEG, PNG and WebP files. HEIF, HEIC
+and AVIF files are read only: `read` and `extract` give the Exif, XMP and ICC profile of the
+primary image (through isobmff-rs), and `strip` and `reset_orientation` refuse them with
+`Error::UnknownFormat`. The Exif Orientation of a HEIF or AVIF file is returned as stored; those
+files are displayed by their `irot` and `imir` properties. Pure Rust, no C dependencies,
+`#![forbid(unsafe_code)]`, bounded on hostile input. ExifTool 13.64 is the parity oracle in CI.
 
 ```toml
 exif = { git = "https://github.com/dobbo-ca/exif-rs", rev = "<sha>" }

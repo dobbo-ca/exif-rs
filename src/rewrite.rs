@@ -119,7 +119,8 @@ pub(crate) const MIN_EXIF_LEN: usize = 26;
 ///
 /// # Errors
 ///
-/// [`Error::UnknownFormat`]; [`Error::Truncated`] when a JPEG ends before its first scan or
+/// [`Error::UnknownFormat`], also for a HEIF or AVIF file (read only, never rewritten);
+/// [`Error::Truncated`] when a JPEG ends before its first scan or
 /// EOI, or a PNG or WebP file ends inside a chunk or before IEND; [`Error::Malformed`] for a
 /// byte that is not a JPEG marker or a PNG chunk length over 2^31-1;
 /// [`Error::LimitExceeded`] for `max_alloc`, `max_exif_bytes`, `max_segments`, `max_xmp_bytes`,
@@ -136,6 +137,8 @@ pub fn strip(
         Container::Jpeg => jpeg::strip(data, keep, limits, &budget),
         Container::Png => png::strip(data, keep, limits, &budget),
         Container::Webp => webp::strip(data, keep, limits, &budget),
+        // Read only: an original HEIF or AVIF file is never rewritten.
+        Container::Heif | Container::Avif => Err(Error::UnknownFormat),
     }
 }
 
@@ -164,7 +167,8 @@ pub fn strip(
 ///
 /// # Errors
 ///
-/// [`Error::UnknownFormat`]; [`Error::Malformed`] when a changed JPEG APP1 or PNG chunk would
+/// [`Error::UnknownFormat`], also for a HEIF or AVIF file (read only, never rewritten);
+/// [`Error::Malformed`] when a changed JPEG APP1 or PNG chunk would
 /// get too long for its length field, or a WebP chunk size or RIFF size would leave the `u32`
 /// range; [`Error::LimitExceeded`] for `max_alloc`, `max_segments`, `max_exif_bytes` (the
 /// joined JPEG EXIF block), `max_xmp_bytes` and `max_xmp_nodes` (the XMP packet that is scanned);
@@ -179,6 +183,7 @@ pub fn reset_orientation(
         Container::Jpeg => jpeg::reset(data, limits, &budget),
         Container::Png => png::reset(data, limits, &budget),
         Container::Webp => webp::reset(data, limits, &budget),
+        Container::Heif | Container::Avif => Err(Error::UnknownFormat),
     }
 }
 

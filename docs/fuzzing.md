@@ -12,6 +12,7 @@ an error may be any variant (the targets do not match on it).
 | `jpeg` | `extract` and `read` on the raw input (the seeds are JPEG files) | segment walk, extended XMP and ICC reassembly |
 | `png` | `extract` and `read` on the raw input (the seeds are PNG files) | chunk walk, zTXt/iTXt/iCCP inflate under the budget, ImageMagick raw profile decode |
 | `webp` | `extract` and `read` on the raw input (the seeds are WebP files) | RIFF chunk walk, sizes and padding |
+| (`read` seeds) | `read` on HEIF and AVIF seeds | `ftyp` brand check, isobmff parse under the mapped limits, the primary image's Exif, XMP and ICC; no separate target (the `read` target takes the `heif` and `avif` seeds) |
 | `read` | `read` on arbitrary bytes | container, EXIF and XMP together under one budget |
 | `strip` | `strip` (every `Keep` field from the selector byte) and `reset_orientation` on arbitrary bytes | output is valid for the same container when `Ok`, no XMP but the container description (only with `trailing`), no EXIF but the orientation, no ICC unless kept, no panic; seeds include an Ultra HDR + Motion Photo shape (MPF, directory XMP, gain map, video) |
 

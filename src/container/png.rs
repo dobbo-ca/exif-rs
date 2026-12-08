@@ -151,7 +151,7 @@ fn profile_kind(keyword: &[u8]) -> Option<Profile> {
 /// unreadable. The output is charged: the decoder grows its buffer up to twice the output, so
 /// the whole capacity is charged, then the buffer is shrunk to the output and the rest given
 /// back.
-fn inflate(
+pub(crate) fn inflate(
     src: &[u8],
     cap: usize,
     cap_limit: Limit,

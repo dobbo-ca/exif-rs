@@ -34,8 +34,8 @@ n=$(sh "$here/inputs.sh" "$corpus" "$work/in" "$every") || { echo "run.sh: input
 case $n in ''|*[!0-9]*) n=0 ;; esac
 echo "inputs: $n"
 # An empty or partial input set must not pass: both sources contribute, and the pinned corpus
-# gives PARITY_MIN_INPUTS inputs (2402 at the fetch.sh commits) divided by every-n.
-min=$((${PARITY_MIN_INPUTS:-2402} / every))
+# gives PARITY_MIN_INPUTS inputs (2417 at the fetch.sh commits) divided by every-n.
+min=$((${PARITY_MIN_INPUTS:-2417} / every))
 if [ "$n" -lt "$min" ]; then echo "run.sh: $n inputs, want at least $min" >&2; status=1; fi
 for src in exiftool mei; do
   if [ -z "$(find "$work/in" -name "${src}__*" | head -n 1)" ]; then

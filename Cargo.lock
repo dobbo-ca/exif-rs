@@ -12,4 +12,10 @@ name = "exif"
 version = "0.1.0"
 dependencies = [
  "deflate",
+ "isobmff",
 ]
+
+[[package]]
+name = "isobmff"
+version = "0.1.0"
+source = "git+https://github.com/dobbo-ca/isobmff-rs?rev=01ab537189b2e35056978bde9318b968a8b72c8b#01ab537189b2e35056978bde9318b968a8b72c8b"
