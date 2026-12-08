@@ -6,8 +6,8 @@ HEIF, HEIC and AVIF are read (read only), through isobmff.
 
 - `read`, `extract` and `detect` accept whole HEIF, HEIC and AVIF files (an `ftyp` box with a
   still-image brand) and return the Exif, XMP and ICC profile of the primary image: its first
-  `cdsc` Exif item, its first `cdsc` XMP item and its first ICC `colr` property (a `grid` without one takes that of its first tile). Other images
-  and further items are not read. In a `mini` box the deflate-encoded Exif and XMP items are
+  `cdsc` Exif item, its first `cdsc` XMP item and its first ICC `colr` property (a `grid`
+  without one takes that of its first tile). Other images and further items are not read. In a `mini` box the deflate-encoded Exif and XMP items are
   inflated. Before this, such a file was `Error::UnknownFormat`.
 - HEIF limits: `max_segments` is the isobmff box limit; `max_exif_bytes` and `max_xmp_bytes` are
   applied to the blocks as in JPEG; `max_alloc` covers the isobmff parse and the item graph it

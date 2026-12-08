@@ -45,7 +45,8 @@ pub struct Raw {
     /// length, as ExifTool requires); `None` in other containers.
     pub xmp_extended: Option<Vec<u8>>,
     /// The ICC profile (JPEG APP2 chunks joined, PNG iCCP inflated, WebP ICCP, the first ICC
-    /// `colr` of the primary image in HEIF and AVIF).
+    /// `colr` of the primary image in HEIF and AVIF, or of its first tile for a `grid` without
+    /// one).
     pub icc: Option<Vec<u8>>,
 }
 
@@ -97,7 +98,8 @@ pub fn detect(data: &[u8]) -> Option<Container> {
 /// Finds the raw EXIF, XMP and ICC blocks of a JPEG, PNG, WebP, HEIF or AVIF file.
 ///
 /// In a HEIF, HEIC or AVIF file only the primary image counts: its first `cdsc` Exif item, its
-/// first `cdsc` XMP item and its first ICC `colr` property. Exif and XMP of other images, and
+/// first `cdsc` XMP item and its first ICC `colr` property (a `grid` without one takes that of
+/// its first tile). Exif and XMP of other images, and
 /// further Exif items, are not read. Item data is found by its extents, so a file that ends
 /// early gives [`Error::Truncated`] when `meta` is incomplete. The isobmff limits come from
 /// `limits` (see `docs/limits.md`).
