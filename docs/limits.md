@@ -72,12 +72,9 @@ What is charged to `max_alloc` for a HEIF, HEIC or AVIF file:
 
 - the isobmff parse runs under what is left; its own buffers are its business and are bounded by
   that;
-- after the parse, a bound on the item graph it keeps, which stays alive while the metadata is
-  read: `size_of` of every item, property, reference, group, `iloc` extent, association and
-  hidden box entry; the bytes of the item strings; for a `pixi`, `auxC`, `rref` or `hvcC`
-  property, 8 times its payload (the heap it can own) and `size_of::<Hvcc>()`; the three sorted
-  indexes (an item, a reference target and a group entity entry each). Spare capacity of the
-  vectors is not counted;
+- after the parse, the item graph it keeps, which stays alive while the metadata is read:
+  `Heif::stats.alloc` (the bytes of the result that isobmff still has charged to its own
+  `max_alloc`, by their size in memory) plus `size_of::<Heif>()`;
 - an item that isobmff returns as an owned copy (one with several `iloc` extents), by its
   capacity, before the copy of the block is made; it is kept charged until the call ends;
 - the copy of the Exif, XMP and ICC blocks, and the output of an inflate (below).

@@ -10,8 +10,8 @@ HEIF, HEIC and AVIF are read (read only), through isobmff.
   and further items are not read. In a `mini` box the deflate-encoded Exif and XMP items are
   inflated. Before this, such a file was `Error::UnknownFormat`.
 - HEIF limits: `max_segments` is the isobmff box limit; `max_exif_bytes` and `max_xmp_bytes` are
-  applied to the blocks as in JPEG; `max_alloc` covers the isobmff parse and a bound on the item
-  graph it keeps (docs/limits.md). A damaged Exif or XMP item no longer fails the call: the other
+  applied to the blocks as in JPEG; `max_alloc` covers the isobmff parse and the item graph it
+  keeps (docs/limits.md). A damaged Exif or XMP item no longer fails the call: the other
   blocks are returned. A `deflate` `content_encoding` on the XMP item is inflated (zlib, then raw
   deflate). A file with a HEIF brand and no items (a `moov` sequence) is `UnknownFormat`.
 - New dependency `isobmff` (dobbo-ca/isobmff-rs, pinned by rev; docs/dependencies.md). Its limits

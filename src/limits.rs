@@ -8,8 +8,8 @@ pub struct Limits {
     /// the output of a rewrite) is charged before it is allocated. More is
     /// [`Error::LimitExceeded`](crate::Error::LimitExceeded)`(`[`Limit::Alloc`](crate::Limit::Alloc)`)`.
     /// For HEIF, HEIC and AVIF this also covers the isobmff parse, which gets what is left, and
-    /// after it a bound on the item graph it keeps (every item, property, reference, group,
-    /// extent, association, string and index, from their counts), an owned copy of an item that
+    /// after it the item graph it keeps (as isobmff reports it in `Heif::stats.alloc`), an owned
+    /// copy of an item that
     /// isobmff made, and the copies and inflated output of the blocks.
     pub max_alloc: usize,
     /// The most OS threads one call uses, including the calling thread (default

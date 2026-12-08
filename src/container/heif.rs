@@ -3,10 +3,7 @@
 
 use std::borrow::Cow;
 
-use isobmff::{
-    Association, Colour, EntityGroup, Extent, FourCc, Heif, Hvcc, Item, Metadata, PropValue,
-    Property, Reference,
-};
+use isobmff::{Colour, Heif, Metadata, PropValue};
 
 use super::{Container, Raw, be32, capped_copy, png};
 use crate::budget::Budget;
@@ -71,8 +68,8 @@ pub(crate) fn extract(
     if heif.items.is_empty() {
         return Err(Error::UnknownFormat);
     }
-    // The graph is kept while the metadata is read.
-    budget.charge(graph_bytes(&heif))?;
+    // The graph is kept while the metadata is read: isobmff reports what it keeps.
+    budget.charge(heif.stats.alloc.saturating_add(size_of::<Heif>()))?;
     let mut raw = Raw {
         container,
         exif: None,
@@ -134,57 +131,6 @@ pub(crate) fn extract(
         raw.icc = Some(budget.copy(b)?);
     }
     Ok(raw)
-}
-
-/// A bound on the memory the item graph of `h` keeps: every vector and string of it, from the
-/// counts (capacity beyond the length is not counted), the heap of the properties that own one at
-/// the most 8 bytes per byte of the property, and the three sorted indexes.
-fn graph_bytes(h: &Heif) -> usize {
-    let mut n = size_of::<Heif>();
-    let mut add = |len: usize, size: usize| n = n.saturating_add(len.saturating_mul(size));
-    let mut refs_to = 0usize;
-    let mut entities = 0usize;
-    add(h.items.len(), size_of::<Item>());
-    for it in &h.items {
-        add(it.name.len(), 1);
-        add(it.content_type.len(), 1);
-        add(it.content_encoding.len(), 1);
-        add(it.uri_type.len(), 1);
-        if let Ok(e) = &it.data {
-            add(e.len(), size_of::<Extent>());
-        }
-        add(it.associations.len(), size_of::<Association>());
-    }
-    add(h.properties.len(), size_of::<Property>());
-    for p in &h.properties {
-        let len = usize::try_from(p.range.length).unwrap_or(usize::MAX);
-        match p.value {
-            PropValue::Pixi { .. } | PropValue::AuxC { .. } | PropValue::Rref { .. } => {
-                add(len, 8);
-            }
-            PropValue::Hvcc(_) => {
-                add(len, 8);
-                add(1, size_of::<Hvcc>());
-            }
-            _ => {}
-        }
-    }
-    add(h.references.len(), size_of::<Reference>());
-    for r in &h.references {
-        add(r.to.len(), size_of::<u32>());
-        refs_to = refs_to.saturating_add(r.to.len());
-    }
-    add(h.groups.len(), size_of::<EntityGroup>());
-    for g in &h.groups {
-        add(g.entities.len(), size_of::<u32>());
-        entities = entities.saturating_add(g.entities.len());
-    }
-    add(h.other_boxes.len(), size_of::<(FourCc, Extent)>());
-    add(h.iprp_other.len(), size_of::<(FourCc, Extent)>());
-    add(h.items.len(), size_of::<(u32, u32)>());
-    add(refs_to, 2 * size_of::<(u32, u32)>());
-    add(entities, size_of::<(u32, u32, u32)>());
-    n
 }
 
 /// The ids of the Exif item and the XMP item of image `id`: the lowest id of each kind among the
