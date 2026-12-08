@@ -84,18 +84,21 @@ pub(crate) fn extract(
     iso.max_alloc = budget.remaining();
     iso.max_metadata_bytes = iso.max_alloc;
     let (exif_id, xmp_id) = metadata_ids(&heif, item.id);
-    let meta = match heif.metadata(data, item.id, &iso, budget.cancel()) {
-        Ok(m) => m,
-        Err(e) if !fatal(&e) => salvage(&heif, data, (exif_id, xmp_id), &iso, budget)?,
-        Err(e) => return Err(map_error(e)),
-    };
     // A multi-extent item comes back as an owned copy that isobmff charged to its own ledger:
     // charge it to ours too, before the copies below. It stays alive until this function ends.
+    // `salvage` charges its copies itself, one read at a time.
     let held = |b: &Option<Cow<[u8]>>| match b {
         Some(Cow::Owned(v)) => v.capacity(),
         _ => 0,
     };
-    budget.charge(held(&meta.exif).saturating_add(held(&meta.xmp)))?;
+    let meta = match heif.metadata(data, item.id, &iso, budget.cancel()) {
+        Ok(m) => {
+            budget.charge(held(&m.exif).saturating_add(held(&m.xmp)))?;
+            m
+        }
+        Err(e) if !fatal(&e) => salvage(&heif, data, (exif_id, xmp_id), &iso, budget)?,
+        Err(e) => return Err(map_error(e)),
+    };
     // In a `mini` box the Exif and XMP items are deflate streams when this flag is set; a `mime`
     // item (the XMP of a `meta` file) says so in its `content_encoding`.
     let mini_deflated = heif.mini.as_ref().is_some_and(|m| m.exif_xmp_compressed);
@@ -180,6 +183,9 @@ fn fatal(e: &isobmff::Error) -> bool {
 
 /// The Exif and XMP items read one at a time, for when `Heif::metadata` failed on a damaged
 /// item: an item that cannot be read gives `None`, any limit, memory or cancel error still fails.
+/// One ledger: each read gets what is left of `budget`, and an owned copy it returns is charged
+/// to `budget` at once (and stays charged until the call ends), so the two reads together stay
+/// within `max_alloc` whatever isobmff does on a failed read.
 fn salvage<'a>(
     heif: &Heif,
     data: &'a [u8],
@@ -191,8 +197,18 @@ fn salvage<'a>(
         let Some(id) = id else {
             return Ok(None);
         };
-        match heif.item_bytes(data, id, iso, budget.cancel()) {
-            Ok(b) => Ok(Some(b)),
+        let iso = isobmff::Limits {
+            max_alloc: budget.remaining(),
+            max_metadata_bytes: budget.remaining(),
+            ..*iso
+        };
+        match heif.item_bytes(data, id, &iso, budget.cancel()) {
+            Ok(b) => {
+                if let Cow::Owned(v) = &b {
+                    budget.charge(v.capacity())?;
+                }
+                Ok(Some(b))
+            }
             Err(e) if fatal(&e) => Err(map_error(e)),
             Err(_) => Ok(None),
         }

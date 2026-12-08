@@ -102,6 +102,9 @@ the copy, independently of the other. The two blocks are read with `Heif::metada
 fails on a damaged item (anything but a limit, `OutOfMemory` or `Cancelled`), the Exif and XMP
 items are read one at a time and the one that cannot be read gives no block, so a damaged Exif
 item still leaves the XMP and ICC profile. A limit, memory or cancel error always fails the call.
+The item-by-item reads share one ledger: each gets what is left of `max_alloc`, and the owned copy
+it returns is charged before the next read starts, so the two copies together stay within
+`max_alloc` even if isobmff fails a read after it allocated.
 
 `deflate` content coding: a `mini` box with `exif_xmp_compressed` has deflate-coded Exif and XMP
 items, and a `mime` XMP item of a `meta` file whose `content_encoding` is `deflate` (any case) is
