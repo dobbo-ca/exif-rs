@@ -202,7 +202,8 @@ with `<` after optional whitespace and BOM.
   - Exif: the first `cdsc` Exif item, from the TIFF header (`Heif::metadata` skips the
     `exif_tiff_header_offset`).
   - XMP: the first `cdsc` XMP (`mime` `application/rdf+xml`) item, as stored.
-  - ICC: the first `colr` property of the primary item with type `prof` or `rICC`, copied from
+  - ICC: the first `colr` property of the primary item with type `prof` or `rICC` (for a `grid`
+    without one, that of its first `dimg` tile, as libheif does), copied from
     the file.
   Further Exif or XMP items, and the metadata of thumbnails, auxiliary and other top-level
   images, are not read. A file with items but no primary image (no `pitm`) gives no blocks; a

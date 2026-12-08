@@ -121,12 +121,25 @@ pub(crate) fn extract(
             budget,
         )?;
     }
-    let icc = item.associations.iter().find_map(|a| {
-        let p = heif.properties.get(usize::from(a.index).checked_sub(1)?)?;
-        match &p.value {
-            PropValue::Colr(Colour::Icc(e)) => Some(*e),
-            _ => None,
+    let icc_of = |id: u32| {
+        heif.item(id)?.associations.iter().find_map(|a| {
+            let p = heif.properties.get(usize::from(a.index).checked_sub(1)?)?;
+            match &p.value {
+                PropValue::Colr(Colour::Icc(e)) => Some(*e),
+                _ => None,
+            }
+        })
+    };
+    // A `grid` without a `colr` of its own takes the one of its first `dimg` tile, as libheif does.
+    let icc = icc_of(item.id).or_else(|| {
+        if item.item_type.0 != *b"grid" {
+            return None;
         }
+        let r = heif
+            .references
+            .iter()
+            .find(|r| r.kind.0 == *b"dimg" && r.from == item.id)?;
+        icc_of(*r.to.first()?)
     });
     if let Some(b) = icc.and_then(|e| Heif::slice(data, e)) {
         raw.icc = Some(budget.copy(b)?);

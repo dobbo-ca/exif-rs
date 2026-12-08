@@ -524,3 +524,96 @@ fn deflate_content_encoding_of_the_xmp_item() {
     let raw = extract(&f, &limits(), &no_cancel()).unwrap();
     assert_eq!(raw.xmp.as_deref(), Some(z.as_slice()));
 }
+
+fn bx(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+    let mut b = u32::try_from(8 + body.len())
+        .unwrap()
+        .to_be_bytes()
+        .to_vec();
+    b.extend_from_slice(kind);
+    b.extend_from_slice(body);
+    b
+}
+
+fn full_box(kind: &[u8; 4], version: u8, flags: u8, body: &[u8]) -> Vec<u8> {
+    bx(kind, &[&[version, 0, 0, flags][..], body].concat())
+}
+
+/// A HEIC whose primary item is a 1x1 `grid` (item 2) of one hidden `hvc1` tile (item 1). The
+/// tile has a `colr` `prof` with `tile_icc`; the grid has one with `grid_icc` if given.
+fn grid_heic(tile_icc: &[u8], grid_icc: Option<&[u8]>) -> Vec<u8> {
+    let ftyp = bx(b"ftyp", b"mif1\0\0\0\0mif1heic");
+    let hdlr = full_box(b"hdlr", 0, 0, b"\0\0\0\0pict\0\0\0\0\0\0\0\0\0\0\0\0\0");
+    let pitm = full_box(b"pitm", 0, 0, &2u16.to_be_bytes());
+    let infe = |id: u16, kind: &[u8; 4], flags: u8| {
+        full_box(
+            b"infe",
+            2,
+            flags,
+            &[&id.to_be_bytes()[..], &[0, 0], kind, b"\0"].concat(),
+        )
+    };
+    let iinf = full_box(
+        b"iinf",
+        0,
+        0,
+        &[
+            &2u16.to_be_bytes()[..],
+            &infe(1, b"hvc1", 1),
+            &infe(2, b"grid", 0),
+        ]
+        .concat(),
+    );
+    // iloc v1, offset and length 4 bytes, no base offset: both items in `idat` (method 1).
+    let loc = |id: u16, off: u32, len: u32| {
+        [
+            &id.to_be_bytes()[..],
+            &[0, 1, 0, 0, 0, 1],
+            &off.to_be_bytes(),
+            &len.to_be_bytes(),
+        ]
+        .concat()
+    };
+    let iloc = full_box(
+        b"iloc",
+        1,
+        0,
+        &[&[0x44, 0x00, 0, 2][..], &loc(1, 8, 4), &loc(2, 0, 8)].concat(),
+    );
+    let idat = bx(b"idat", &[0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1]);
+    let iref = full_box(b"iref", 0, 0, &bx(b"dimg", &[0, 2, 0, 1, 0, 1]));
+    let mut ipco = bx(b"colr", &[b"prof", tile_icc].concat());
+    ipco.extend(full_box(b"ispe", 0, 0, &[0, 0, 0, 1, 0, 0, 0, 1]));
+    let mut grid_props = vec![0x02];
+    if let Some(icc) = grid_icc {
+        ipco.extend(bx(b"colr", &[b"prof", icc].concat()));
+        grid_props.push(0x83);
+    }
+    let mut ipma = vec![0, 0, 0, 2, 0, 1, 2, 0x81, 0x02, 0, 2];
+    ipma.push(u8::try_from(grid_props.len()).unwrap());
+    ipma.extend(grid_props);
+    let iprp = bx(
+        b"iprp",
+        &[bx(b"ipco", &ipco), full_box(b"ipma", 0, 0, &ipma)].concat(),
+    );
+    let meta = full_box(
+        b"meta",
+        0,
+        0,
+        &[hdlr, pitm, iinf, iloc, idat, iref, iprp].concat(),
+    );
+    [ftyp, meta].concat()
+}
+
+#[test]
+fn grid_without_colr_takes_the_icc_of_its_first_tile() {
+    let f = grid_heic(b"tile icc", None);
+    assert_eq!(detect(&f), Some(Container::Heif));
+    let raw = extract(&f, &limits(), &no_cancel()).unwrap();
+    assert_eq!(raw.icc.as_deref(), Some(&b"tile icc"[..]));
+    assert!(raw.exif.is_none() && raw.xmp.is_none());
+
+    let f = grid_heic(b"tile icc", Some(b"grid icc"));
+    let raw = extract(&f, &limits(), &no_cancel()).unwrap();
+    assert_eq!(raw.icc.as_deref(), Some(&b"grid icc"[..]));
+}
