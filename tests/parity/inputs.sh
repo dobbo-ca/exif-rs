@@ -5,7 +5,7 @@
 # the oracle both follow symlinks):
 #   exiftool/t/images: *.jpg *.png *.webp (any case) and every other file that starts with JPEG,
 #                      PNG or RIFF-WEBP magic bytes;
-#   mei:               every file under jpg/ png/ webp/ avif/ heic/ (not metadata/ dirs, not *.txt) and
+#   mei:               every file under jpg/ png/ webp/ avif/ heic/ heif/ (not metadata/ dirs, not *.txt) and
 #                      fuzzing/*.fuzzed (hostile files of any format).
 # Link name: <source>__<path in the source, with / and spaces as _>; a repeated name gets __2,
 # __3, ... The list is sorted; with every-n only every n-th input is kept (the 1st, n+1-th, ...).
@@ -38,7 +38,7 @@ list() {
     esac
   done
   mei="$corpus/mei"
-  for d in jpg png webp avif heic; do
+  for d in jpg png webp avif heic heif; do
     [ -d "$mei/$d" ] || continue
     (cd "$mei" && find "$d" -type d -name metadata -prune -o -type f ! -name '*.txt' -print)
   done | while IFS= read -r rel; do emit mei "$mei" "$rel"; done

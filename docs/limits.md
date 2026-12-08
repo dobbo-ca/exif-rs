@@ -15,7 +15,7 @@ parity oracle writes it) is `limit-<field>`.
 | `max_total_entries` | 65536 | entries, all IFDs | `TotalEntries` | `limit-total-entries` | IFD walk, running total |
 | `max_depth` | 8 | nesting (IFD0 = 0, Exif = 1, Interop = 2) | `Depth` | `limit-depth` | IFD walk, when following a sub-IFD pointer |
 | `max_value_bytes` | 64 MiB | bytes, all values | `ValueBytes` | `limit-value-bytes` | IFD walk, running total of value bytes, before a value is read |
-| `max_segments` | 100 000 | JPEG segments, PNG chunks or RIFF chunks; for HEIF and AVIF the isobmff structural limits (below) | `Segments` | `limit-segments` | container walk, per segment or chunk |
+| `max_segments` | 100 000 | JPEG segments, PNG chunks or RIFF chunks; for HEIF and AVIF the boxes isobmff visits, and its other structural limits (below) | `Segments` | `limit-segments` | container walk, per segment or chunk |
 | `max_xmp_nodes` | 1 000 000 | XML elements + attributes | `XmpNodes` | `limit-xmp-nodes` | XMP parser, per node |
 
 The other errors are not limits: `UnknownFormat`, `Truncated`, `Malformed(token)`, `OutOfMemory`
@@ -62,10 +62,25 @@ deep, closes, then fills the budget.
 
 | isobmff field | Set from | Why |
 |---|---|---|
-| `max_alloc` | `Budget::remaining()` at each call | each isobmff call spends at most what is left; after `parse` the items and properties of the graph (`size_of::<Item>()` and `size_of::<Property>()` each, strings and extents not counted) are charged, because the graph stays alive while the metadata is read |
+| `max_alloc` | `Budget::remaining()` at each call | each isobmff call spends at most what is left |
 | `max_threads` | `max_threads` | isobmff never spawns a thread either |
-| `max_metadata_bytes` | the larger of `max_exif_bytes` and `max_xmp_bytes` | each result is then checked against its own limit when it is copied |
-| every other field | `isobmff::Limits::default()` | boxes 1 000 000, depth 32, items and properties 65 535, references and extents 1 000 000, grid tiles 65 536, pixels `1 << 30`, `meta` and `mini` 64 MiB |
+| `max_boxes` | `max_segments` | the closest meaning: boxes visited, like the segments of a JPEG |
+| `max_metadata_bytes` | `Budget::remaining()` | a memory bound only: the size limits are applied to the blocks afterwards (below) |
+| every other field | `isobmff::Limits::default()` | depth 32, items and properties 65 535, references and extents 1 000 000, grid tiles 65 536, pixels `1 << 30`, `meta` and `mini` 64 MiB |
+
+What is charged to `max_alloc` for a HEIF, HEIC or AVIF file:
+
+- the isobmff parse runs under what is left; its own buffers are its business and are bounded by
+  that;
+- after the parse, a bound on the item graph it keeps, which stays alive while the metadata is
+  read: `size_of` of every item, property, reference, group, `iloc` extent, association and
+  hidden box entry; the bytes of the item strings; for a `pixi`, `auxC`, `rref` or `hvcC`
+  property, 8 times its payload (the heap it can own) and `size_of::<Hvcc>()`; the three sorted
+  indexes (an item, a reference target and a group entity entry each). Spare capacity of the
+  vectors is not counted;
+- an item that isobmff returns as an owned copy (one with several `iloc` extents), by its
+  capacity, before the copy of the block is made; it is kept charged until the call ends;
+- the copy of the Exif, XMP and ICC blocks, and the output of an inflate (below).
 
 The cancel flag is passed through. isobmff errors become exif-rs errors; no text of the file is
 carried over (a `Malformed` token is a `&'static str` of isobmff):
@@ -73,7 +88,7 @@ carried over (a `Malformed` token is a `&'static str` of isobmff):
 | isobmff | exif-rs |
 |---|---|
 | `LimitExceeded(Alloc)` | `LimitExceeded(Alloc)` |
-| `LimitExceeded(MetadataBytes)` | `LimitExceeded(ExifBytes)` (`XmpBytes` when `max_xmp_bytes` is the larger of the two) |
+| `LimitExceeded(MetadataBytes)` | `LimitExceeded(Alloc)` (it is the memory left) |
 | any other `LimitExceeded` (boxes, depth, items, properties, references, extents, grid tiles, pixels, meta bytes, moov bytes) | `LimitExceeded(Segments)`: a count of the structure walk, as the segments of a JPEG |
 | `Truncated`, `Io` | `Truncated` |
 | `Malformed(token)` | `Malformed(token)` |
@@ -81,9 +96,22 @@ carried over (a `Malformed` token is a `&'static str` of isobmff):
 | `UnknownFormat`, `NoMeta`, `NoMoov`, `Unsupported` | `UnknownFormat` |
 | `OutOfMemory`, `Cancelled` | the same |
 
-The Exif and XMP of the primary image are copied under `max_exif_bytes` and `max_xmp_bytes`
-(`ExifBytes`, `XmpBytes`) and charged to `max_alloc`; the inflate of a `mini` box's compressed
-items is capped by the same two limits and the remaining budget.
+A file with a HEIF brand whose parse gives no items (no `meta` or `mini`; a `moov` sequence such
+as `avis` or `msf1`) is `UnknownFormat`.
+
+The Exif block (from the TIFF header, as the JPEG path measures it) is checked against
+`max_exif_bytes` (`ExifBytes`) and the XMP packet against `max_xmp_bytes` (`XmpBytes`), each at
+the copy, independently of the other. The two blocks are read with `Heif::metadata`; if that
+fails on a damaged item (anything but a limit, `OutOfMemory` or `Cancelled`), the Exif and XMP
+items are read one at a time and the one that cannot be read gives no block, so a damaged Exif
+item still leaves the XMP and ICC profile. A limit, memory or cancel error always fails the call.
+
+`deflate` content coding: a `mini` box with `exif_xmp_compressed` has deflate-coded Exif and XMP
+items, and a `mime` XMP item of a `meta` file whose `content_encoding` is `deflate` (any case) is
+too (the Exif item of a `meta` file has no `content_encoding`). HEIF follows the HTTP content
+coding, so `deflate` is the zlib format (RFC 1950); a stream that is not zlib is tried as raw
+deflate (RFC 1951), and one that is neither gives no block. The inflate is capped by the byte
+limit of the block and the remaining budget; its output is charged.
 
 ## Cancel
 

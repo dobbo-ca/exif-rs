@@ -205,12 +205,18 @@ with `<` after optional whitespace and BOM.
   - ICC: the first `colr` property of the primary item with type `prof` or `rICC`, copied from
     the file.
   Further Exif or XMP items, and the metadata of thumbnails, auxiliary and other top-level
-  images, are not read. A file without a primary image (an image sequence, no `pitm`) gives no
-  blocks. In a `mini` box (AVIF `mif3`) the Exif and XMP items are zlib streams when its
-  `exif_xmp_compressed` flag is set (the `deflate` content encoding); they are inflated with
-  `deflate::zlib::decode_limit` under the remaining budget and the byte limit of each block, and
-  a stream that does not inflate gives no block. A file with a HEIF brand but no `meta` or
-  `mini` box is `UnknownFormat`.
+  images, are not read. A file with items but no primary image (no `pitm`) gives no blocks; a
+  file with no items at all (an image sequence: `moov`, no `meta` or `mini`) is `UnknownFormat`.
+  In a `mini` box (AVIF `mif3`) the Exif and XMP items are deflate streams when its
+  `exif_xmp_compressed` flag is set, and the `mime` XMP item of a `meta` file is one when its
+  `content_encoding` is `deflate`. `deflate` is the HTTP content coding, so zlib (RFC 1950);
+  raw deflate (RFC 1951) is tried when the zlib header is wrong. They are inflated with
+  `deflate::zlib::decode_limit` (or `deflate::decode_limit`) under the remaining budget and the
+  byte limit of each block, and a stream that does not inflate gives no block. A damaged Exif or
+  XMP item gives no block of its kind and the others are still returned; only a limit, memory or
+  cancel error fails the call. A file with a HEIF brand but no `meta` or `mini` box is
+  `UnknownFormat`. The isobmff limits come from `Limits` (docs/limits.md): `max_segments` is its
+  box limit, and `max_exif_bytes` and `max_xmp_bytes` are applied to the blocks as in JPEG.
   The Exif Orientation is returned as stored. A HEIF or AVIF reader ignores it: the display
   orientation of these files is the `irot` and `imir` properties (`isobmff::Image::transforms`,
   anticlockwise rotation, then mirror), and an encoder that carries the orientation puts it there

@@ -16,7 +16,7 @@ Pillow and ultrahdr_app; otherwise it exits 2):
 1. `tests/parity/inputs.sh <corpus> /work/in` makes a flat dir of symlinks to the inputs (see
    Corpus). ExifTool and the oracle both follow symlinks. `PARITY_EVERY_N=<n>` keeps every n-th.
    The run fails when inputs.sh fails, when either source gives no input, or when there are
-   fewer than `PARITY_MIN_INPUTS` (default 2417, the corpus at the pinned commits) divided by n.
+   fewer than `PARITY_MIN_INPUTS` (default 2419, the corpus at the pinned commits) divided by n.
 2. `perl <corpus>/exiftool/exiftool -j -n -G1 -a -b -ext '*' /work/in` gives `exiftool.json`.
    `-n` turns off print conversion (the value after ValueConv), `-G1` puts the family-1 group in
    each key (`IFD0:Make`), `-a` keeps duplicates, `-b` prints binary values (base64). `-ext '*'`
@@ -47,7 +47,7 @@ Fetched by `tests/parity/fetch.sh` at pinned commits; nothing of it is copied in
   used as a program and as data only; no ExifTool code or table is copied. The rules below were
   written new from a reading of its behaviour.
 - **metadata-extractor-images** (github.com/drewnoakes/metadata-extractor-images, commit
-  `7b56b649`): every file under `jpg/`, `png/`, `webp/`, `avif/` and `heic/` (15 HEIC, HEIF and
+  `7b56b649`): every file under `jpg/`, `png/`, `webp/`, `avif/`, `heic/` and `heif/` (17 HEIC, HEIF and
   AVIF files, read only: the same keys and blocks are compared, and every strip mode refuses
   them as `unknown-format`, which `strip_check.py` expects of a file without JPEG, PNG or WebP
   magic) (not the `metadata/` dirs, not `*.txt`)

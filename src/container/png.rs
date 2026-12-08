@@ -157,13 +157,38 @@ pub(crate) fn inflate(
     cap_limit: Limit,
     budget: &Budget,
 ) -> Result<Option<Vec<u8>>, Error> {
+    inflate_as(src, cap, cap_limit, budget, false)
+}
+
+/// As [`inflate`], for a raw deflate stream (RFC 1951, no zlib header or checksum).
+pub(crate) fn inflate_raw(
+    src: &[u8],
+    cap: usize,
+    cap_limit: Limit,
+    budget: &Budget,
+) -> Result<Option<Vec<u8>>, Error> {
+    inflate_as(src, cap, cap_limit, budget, true)
+}
+
+fn inflate_as(
+    src: &[u8],
+    cap: usize,
+    cap_limit: Limit,
+    budget: &Budget,
+    raw: bool,
+) -> Result<Option<Vec<u8>>, Error> {
     let rem = budget.remaining();
     let max = rem.min(cap);
     let lim = deflate::Limits {
         max_output: max,
         max_alloc: max,
     };
-    match deflate::zlib::decode_limit(src, usize::MAX, &lim, budget.cancel()) {
+    let out = if raw {
+        deflate::decode_limit(src, usize::MAX, &lim, budget.cancel())
+    } else {
+        deflate::zlib::decode_limit(src, usize::MAX, &lim, budget.cancel())
+    };
+    match out {
         Ok(mut v) => {
             let held = v.capacity();
             budget.charge(held)?;

@@ -296,3 +296,231 @@ fn heif_is_read_only() {
         );
     }
 }
+
+#[test]
+fn exif_and_xmp_limits_are_independent() {
+    let tiff = tiff_block();
+    let xmp = xmp_attr("6");
+    let run = |f: &[u8], l: Limits| extract(f, &l, &no_cancel()).map(|_| ());
+
+    // The Exif is measured from the TIFF header, against its own limit only.
+    let exif_only = avif(Some(&tiff), None, None);
+    assert_eq!(
+        run(
+            &exif_only,
+            Limits {
+                max_exif_bytes: tiff.len(),
+                max_xmp_bytes: 1,
+                ..limits()
+            }
+        ),
+        Ok(())
+    );
+    assert_eq!(
+        run(
+            &exif_only,
+            Limits {
+                max_exif_bytes: tiff.len() - 1,
+                max_xmp_bytes: 1,
+                ..limits()
+            }
+        ),
+        Err(Error::LimitExceeded(Limit::ExifBytes))
+    );
+
+    // The XMP likewise, whatever the Exif limit is.
+    let xmp_only = avif(None, Some(xmp.as_bytes()), None);
+    assert_eq!(
+        run(
+            &xmp_only,
+            Limits {
+                max_xmp_bytes: xmp.len(),
+                max_exif_bytes: 1,
+                ..limits()
+            }
+        ),
+        Ok(())
+    );
+    assert_eq!(
+        run(
+            &xmp_only,
+            Limits {
+                max_xmp_bytes: xmp.len() - 1,
+                max_exif_bytes: 1 << 20,
+                ..limits()
+            }
+        ),
+        Err(Error::LimitExceeded(Limit::XmpBytes))
+    );
+}
+
+#[test]
+fn max_segments_is_the_box_limit() {
+    let (f, ..) = full();
+    let l = Limits {
+        max_segments: 1,
+        ..limits()
+    };
+    assert_eq!(
+        extract(&f, &l, &no_cancel()).map(|_| ()),
+        Err(Error::LimitExceeded(Limit::Segments))
+    );
+}
+
+#[test]
+fn max_alloc_charges_the_item_graph() {
+    let (f, tiff, xmp, icc) = full();
+    let at = |a: usize| {
+        let l = Limits {
+            max_alloc: a,
+            ..limits()
+        };
+        extract(&f, &l, &no_cancel()).map(|_| ())
+    };
+    // The least budget that works: below it the call is a clean Alloc limit, and it is more than
+    // the three block copies, so the graph is charged too.
+    let (mut lo, mut hi) = (0usize, 1usize << 20);
+    assert_eq!(at(hi), Ok(()));
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2;
+        if at(mid).is_ok() {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    assert_eq!(at(hi - 1), Err(Error::LimitExceeded(Limit::Alloc)));
+    assert!(hi > tiff.len() + xmp.len() + icc.len());
+}
+
+#[test]
+fn sequence_without_items_is_unknown_format() {
+    for brand in [b"msf1", b"avis"] {
+        let mut f = 16u32.to_be_bytes().to_vec();
+        f.extend_from_slice(b"ftyp");
+        f.extend_from_slice(brand);
+        f.extend_from_slice(&[0; 4]);
+        f.extend_from_slice(&8u32.to_be_bytes());
+        f.extend_from_slice(b"moov");
+        assert!(detect(&f).is_some());
+        assert_eq!(
+            extract(&f, &limits(), &no_cancel()).map(|_| ()),
+            Err(Error::UnknownFormat)
+        );
+        assert_eq!(
+            read(&f, &limits(), &no_cancel()).map(|_| ()),
+            Err(Error::UnknownFormat)
+        );
+    }
+}
+
+fn find(f: &[u8], pat: &[u8]) -> usize {
+    f.windows(pat.len()).position(|w| w == pat).unwrap()
+}
+
+#[test]
+fn damaged_item_keeps_the_other_blocks() {
+    let (f, tiff, xmp, icc) = full();
+
+    // An `exif_tiff_header_offset` past the item: no Exif, the XMP and ICC are still there.
+    let mut bad = f.clone();
+    let at = find(&bad, b"II*\0") - 4;
+    bad[at..at + 4].copy_from_slice(&[0xFF; 4]);
+    let raw = extract(&bad, &limits(), &no_cancel()).unwrap();
+    assert!(raw.exif.is_none());
+    assert_eq!(raw.xmp.as_deref(), Some(xmp.as_bytes()));
+    assert_eq!(raw.icc.as_deref(), Some(icc.as_slice()));
+    assert!(read(&bad, &limits(), &no_cancel()).is_ok());
+
+    // A file that ends inside the XMP item (the last item): the Exif and ICC are still there.
+    let raw = extract(&f[..f.len() - 1], &limits(), &no_cancel()).unwrap();
+    assert_eq!(raw.exif.as_deref(), Some(tiff.as_slice()));
+    assert!(raw.xmp.is_none());
+    assert_eq!(raw.icc.as_deref(), Some(icc.as_slice()));
+
+    // A limit still fails the call.
+    let l = Limits {
+        max_xmp_bytes: xmp.len() - 1,
+        ..limits()
+    };
+    assert_eq!(
+        extract(&bad, &l, &no_cancel()).map(|_| ()),
+        Err(Error::LimitExceeded(Limit::XmpBytes))
+    );
+}
+
+/// One final stored deflate block (RFC 1951).
+fn raw_stored(d: &[u8]) -> Vec<u8> {
+    let n = u16::try_from(d.len()).unwrap();
+    let mut v = vec![0x01];
+    v.extend_from_slice(&n.to_le_bytes());
+    v.extend_from_slice(&(!n).to_le_bytes());
+    v.extend_from_slice(d);
+    v
+}
+
+fn bump(f: &mut [u8], at: usize, by: u32) {
+    let v = u32::from_be_bytes(f[at..at + 4].try_into().unwrap()) + by;
+    f[at..at + 4].copy_from_slice(&v.to_be_bytes());
+}
+
+/// Gives the XMP `infe` of a `write_avif` file the `content_encoding` `deflate`: 8 bytes are
+/// added at the end of the `infe` (the last box of `iinf`), so the sizes of `infe`, `iinf` and
+/// `meta` grow by 8 and so does every `iloc` offset (each entry: id, data reference, extent count,
+/// then offset and length of 4 bytes, after the 12 bytes of the header and counts).
+fn with_deflate_encoding(mut f: Vec<u8>) -> Vec<u8> {
+    let end = find(&f, b"application/rdf+xml\0") + 20;
+    let infe = f[..end].windows(4).rposition(|w| w == b"infe").unwrap() - 4;
+    let iinf = find(&f, b"iinf") - 4;
+    let iloc = find(&f, b"iloc");
+    let count = usize::from(u16::from_be_bytes([f[iloc + 10], f[iloc + 11]]));
+    for k in 0..count {
+        bump(&mut f, iloc + 12 + 14 * k + 6, 8);
+    }
+    for at in [infe, iinf, 28] {
+        bump(&mut f, at, 8);
+    }
+    let tail = f.split_off(end);
+    f.extend_from_slice(b"deflate\0");
+    f.extend_from_slice(&tail);
+    f
+}
+
+#[test]
+fn deflate_content_encoding_of_the_xmp_item() {
+    let tiff = tiff_block();
+    let xmp = xmp_attr("6");
+    let raw_of = |item: &[u8], l: Limits| {
+        let f = with_deflate_encoding(avif(Some(&tiff), Some(item), Some(b"icc")));
+        extract(&f, &l, &no_cancel())
+    };
+
+    // zlib (the HTTP `deflate` coding), and raw deflate when it is not zlib.
+    for item in [zlib_stored(xmp.as_bytes()), raw_stored(xmp.as_bytes())] {
+        let raw = raw_of(&item, limits()).unwrap();
+        assert_eq!(raw.xmp.as_deref(), Some(xmp.as_bytes()));
+        assert_eq!(raw.exif.as_deref(), Some(tiff.as_slice()));
+        assert_eq!(raw.icc.as_deref(), Some(&b"icc"[..]));
+    }
+
+    // Neither: no XMP block, the others stay.
+    let raw = raw_of(&[0xFF; 16], limits()).unwrap();
+    assert!(raw.xmp.is_none() && raw.exif.is_some());
+
+    // The inflated size is held to `max_xmp_bytes`.
+    let z = zlib_stored(xmp.as_bytes());
+    let l = Limits {
+        max_xmp_bytes: xmp.len() - 1,
+        ..limits()
+    };
+    assert_eq!(
+        raw_of(&z, l).map(|_| ()),
+        Err(Error::LimitExceeded(Limit::XmpBytes))
+    );
+
+    // Without the encoding the bytes are the item as it is.
+    let z = zlib_stored(xmp.as_bytes());
+    let f = avif(None, Some(&z), None);
+    let raw = extract(&f, &limits(), &no_cancel()).unwrap();
+    assert_eq!(raw.xmp.as_deref(), Some(z.as_slice()));
+}

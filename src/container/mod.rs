@@ -105,6 +105,9 @@ pub fn detect(data: &[u8]) -> Option<Container> {
 /// A file that ends early still gives the blocks that were read. The walk is bounded by
 /// `limits.max_segments`; a copied block by `limits.max_exif_bytes` or `limits.max_xmp_bytes`;
 /// every copy is charged to `limits.max_alloc`. The cancel flag is checked per segment or chunk.
+/// In a HEIF, HEIC or AVIF file `max_segments` is the isobmff box limit, and a damaged Exif or
+/// XMP item gives no block of its kind while the others are still returned (a limit, memory or
+/// cancel error fails the call).
 ///
 /// # Errors
 ///
