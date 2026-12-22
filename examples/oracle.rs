@@ -72,6 +72,7 @@ fn limits() -> Limits {
 /// The regular files of `dir` (symlinks followed), sorted by name.
 fn files(dir: &Path) -> io::Result<Vec<(String, PathBuf)>> {
     let mut out = Vec::new();
+    // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path -- developer tool, paths come from its own command line
     for entry in fs::read_dir(dir)? {
         let path = entry?.path();
         if fs::metadata(&path).is_ok_and(|m| m.is_file()) {
@@ -91,7 +92,7 @@ fn read_cmd(dir: &Path, out: &Path) -> io::Result<()> {
     let cancel = AtomicBool::new(false);
     let mut text = String::new();
     for (name, path) in files(dir)? {
-        let data = fs::read(&path)?;
+        let data = fs::read(&path)?; // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path -- developer tool, paths come from its own command line
         let meta = exif::read(&data, &limits, &cancel);
         let fields = match &meta {
             Ok(meta) => fields(meta),
@@ -117,7 +118,7 @@ fn strip_cmd(mode: &str, dir: &Path, out: &str) -> io::Result<()> {
     let cancel = AtomicBool::new(false);
     let mut errors = String::new();
     for (name, path) in files(dir)? {
-        let data = fs::read(&path)?;
+        let data = fs::read(&path)?; // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path -- developer tool, paths come from its own command line
         let result = match mode {
             "all" => exif::strip(&data, Keep::NONE, &limits, &cancel),
             "keep" => exif::strip(
@@ -134,7 +135,7 @@ fn strip_cmd(mode: &str, dir: &Path, out: &str) -> io::Result<()> {
             _ => exif::reset_orientation(&data, &limits, &cancel),
         };
         match result {
-            Ok(bytes) => fs::write(Path::new(out).join(&name), bytes)?,
+            Ok(bytes) => fs::write(Path::new(out).join(&name), bytes)?, // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path -- developer tool, paths come from its own command line
             Err(e) => {
                 let _ = writeln!(errors, "{name}\t{}", e.class());
             }
