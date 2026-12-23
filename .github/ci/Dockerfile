@@ -43,6 +43,9 @@ COPY . .
 # and holds the cache with sharing=locked, so a concurrent build of another commit cannot build
 # into it between the touch and cargo. No SIMD here, so there is no scalar-tier run.
 FROM src AS ci
+# No crate joins the build without a line in ci/allowed-crates.txt.
+RUN --mount=type=cache,id=exif-target,target=/src/target,sharing=locked \
+    sh ci/check-deps.sh
 RUN --mount=type=cache,id=exif-target,target=/src/target,sharing=locked \
     find src examples tests -name '*.rs' -exec touch {} + && cargo fmt --check
 RUN --mount=type=cache,id=exif-target,target=/src/target,sharing=locked \
