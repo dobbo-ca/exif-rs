@@ -1,10 +1,6 @@
 name: bench
 on:
   workflow_dispatch: {}
-  push:
-    branches: [main]
-    # Only what the bench builds or runs.
-    paths: ["src/**", "examples/**", "tests/parity/**", "tests/fuzz/Cargo.*", "Cargo.*", "rust-toolchain.toml", ".github/ci/**", ".dockerignore", ".github/workflows/bench.yml"]
 permissions:
   contents: read
 # A new run waits for the one before it; it never cancels it (a measurement).

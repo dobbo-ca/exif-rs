@@ -1,8 +1,5 @@
 name: ci
 on:
-  push:
-    branches: [main]
-    paths-ignore: ['**.md', 'docs/**', 'LICENSE']
   workflow_dispatch: {}
   # pr.yml (/ci) passes the PR head.
   workflow_call:
@@ -25,9 +22,8 @@ jobs:
   # deflate-rs is private for now: a read-only GitHub App mints a read-only token for that
   # repo, and it reaches the build only as a BuildKit secret. The layers are saved to the Actions
   # cache (one scope per job; parity-ref only reads parity's).
-  # /ci runs only `test`; arm64, parity, parity-ref and parity-arm64 run on main and on
-  # workflow_dispatch. A push to main does not repeat `test`: it builds only the `deps` stage and
-  # saves the cache that /ci reads. A fork PR gets no secrets, so `test` fails there.
+  # Every job runs on /ci (pr.yml) and on workflow_dispatch. A push to main only warms the cache
+  # (ci-cache.yml). A fork PR gets no secrets, so the jobs that fetch deflate-rs fail there.
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -52,18 +48,18 @@ jobs:
         with:
           context: .
           file: .github/ci/Dockerfile
-          target: ${{ github.event_name == 'push' && 'deps' || 'ci' }}
+          target: ci
           push: false
           outputs: type=cacheonly
           cache-from: type=gha,scope=exif-rs-test
-          # Only main and dispatch runs export. A /ci run only reads.
-          cache-to: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && 'type=gha,mode=max,scope=exif-rs-test' || '' }}
+          # Only dispatch runs export, not /ci runs (inputs.ref is set): the default branch saves the
+          # cache.
+          cache-to: ${{ !inputs.ref && 'type=gha,mode=max,scope=exif-rs-test' || '' }}
           secrets: |
             gh_token=${{ steps.app.outputs.token }}
 
   # The whole suite on a native aarch64 runner.
   arm64:
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     steps:
@@ -91,14 +87,13 @@ jobs:
           push: false
           outputs: type=cacheonly
           cache-from: type=gha,scope=exif-rs-arm64
-          cache-to: type=gha,mode=max,scope=exif-rs-arm64
+          cache-to: ${{ !inputs.ref && 'type=gha,mode=max,scope=exif-rs-arm64' || '' }}
           secrets: |
             gh_token=${{ steps.app.outputs.token }}
 
   # ExifTool 13.64 (the oracle) and examples/oracle.rs read and strip the same corpus; tests/parity/run.sh
   # compares them. The report is the artifact parity-report; the job fails when its status is not 0.
   parity:
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -126,7 +121,7 @@ jobs:
           push: false
           outputs: type=local,dest=parity-out
           cache-from: type=gha,scope=exif-rs-parity
-          cache-to: type=gha,mode=max,scope=exif-rs-parity
+          cache-to: ${{ !inputs.ref && 'type=gha,mode=max,scope=exif-rs-parity' || '' }}
           secrets: |
             gh_token=${{ steps.app.outputs.token }}
       - if: always()
@@ -142,7 +137,6 @@ jobs:
   # The x86_64 reference output of the oracle example (read and strip over every 8th input), for
   # parity-arm64.
   parity-ref:
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -184,7 +178,6 @@ jobs:
   # The oracle example built natively on an aarch64 runner gives output byte-identical to the
   # x86_64 output of parity-ref.
   parity-arm64:
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     needs: parity-ref
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
@@ -218,7 +211,9 @@ jobs:
           build-contexts: x86ref=${{ runner.temp }}/x86ref
           push: false
           outputs: type=cacheonly
-          cache-from: type=gha,scope=exif-rs-parity-arm64
-          cache-to: type=gha,mode=max,scope=exif-rs-parity-arm64
+          cache-from: |
+            type=gha,scope=exif-rs-parity-arm64
+            type=gha,scope=exif-rs-arm64
+          cache-to: ${{ !inputs.ref && 'type=gha,mode=max,scope=exif-rs-parity-arm64' || '' }}
           secrets: |
             gh_token=${{ steps.app.outputs.token }}

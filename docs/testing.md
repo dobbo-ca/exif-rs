@@ -26,14 +26,14 @@ Doc-tests (the crate-level example in `src/lib.rs`) are compiled by `cargo test`
 
 - `test`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, and the
   aarch64 release build. Runs on a `/ci` PR comment (`pr.yml`, with Semgrep; the required status
-  is `ci`) and on dispatch. A push to `main` only warms its dependency cache.
+  is `ci`) and on dispatch, as do the jobs below up to `parity-arm64`. A push to `main` only warms the
+  cache (`ci-cache.yml`).
 - `arm64`: `cargo test` for aarch64 on a native arm64 runner (`ubuntu-24.04-arm`). The crate has no
-  SIMD, so this checks the byte-order and arithmetic paths on a second target. Push to `main` and
-  dispatch only.
+  SIMD, so this checks the byte-order and arithmetic paths on a second target.
 - `parity`: ExifTool 13.64 against `examples/oracle.rs` on the same inputs (docs/parity.md).
 - `parity-ref`: the x86_64 oracle output (sha256 lists for the stripped files) that `parity-arm64` compares against.
 - `parity-arm64`: the oracle example on a native arm64 runner, on a subset of the inputs.
 - `fuzz` (`fuzz.yml`): weekly and dispatch, docs/fuzzing.md.
 - `bench` (`bench.yml`): information only, docs/benchmarks.md.
 
-The crate is done when `arm64`, `parity` and `parity-arm64` are green on `main`.
+The crate is done when `arm64`, `parity` and `parity-arm64` are green on `/ci`.

@@ -104,11 +104,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 python3
 # ExifTool over it and writes /report (summary.md, status). The step never fails on a parity
 # difference, so the report is kept; the workflow fails the job when /report/status is not 0 (if
 # run.sh wrote no status, the status of its exit is written here).
-FROM oracle-tools AS parity
+FROM oracle-tools AS parity-deps
 COPY --from=ultrahdr /usr/local/bin/ultrahdr_app /usr/local/bin/ultrahdr_app
 COPY --from=deps /usr/local/cargo/registry /usr/local/cargo/registry
 COPY --from=deps /usr/local/cargo/git /usr/local/cargo/git
 ENV CARGO_NET_OFFLINE=true
+
+FROM parity-deps AS parity
 COPY . .
 RUN --mount=type=cache,id=exif-target,target=/src/target,sharing=locked \
     --mount=type=cache,id=exif-corpus,target=/corpus,sharing=locked \
