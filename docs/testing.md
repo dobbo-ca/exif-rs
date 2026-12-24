@@ -30,7 +30,7 @@ Doc-tests (the crate-level example in `src/lib.rs`) are compiled by `cargo test`
   SIMD, so this checks the byte-order and arithmetic paths on a second target. Push to `main` and
   dispatch only.
 - `parity`: ExifTool 13.64 against `examples/oracle.rs` on the same inputs (docs/parity.md).
-- `parity-ref`: the x86_64 oracle trees that `parity-arm64` compares against.
+- `parity-ref`: the x86_64 oracle output (sha256 lists for the stripped files) that `parity-arm64` compares against.
 - `parity-arm64`: the oracle example on a native arm64 runner, on a subset of the inputs.
 - `fuzz` (`fuzz.yml`): weekly and dispatch, docs/fuzzing.md.
 - `bench` (`bench.yml`): information only, docs/benchmarks.md.

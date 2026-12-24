@@ -1,0 +1,5 @@
+# Nothing in the CI image build reads these.
+.git
+docs
+*.md
+.github/workflows
