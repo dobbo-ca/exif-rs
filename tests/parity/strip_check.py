@@ -16,6 +16,7 @@ import re
 import sys
 import warnings
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
 
 from PIL import Image
 
@@ -291,6 +292,14 @@ def frames(path):
         return out
 
 
+def decode(path):
+    """("ok", frames(path)), or ("error", the exception type name)."""
+    try:
+        return "ok", frames(path)
+    except Exception as e:  # any decoder error
+        return "error", type(e).__name__
+
+
 def load_refusals(path):
     """file -> error class of the refusals strip makes on purpose (modes all and keep)."""
     out = {}
@@ -309,7 +318,6 @@ def main():
     warnings.simplefilter("ignore")
     orig = by_name(load_json(et_path))
     pinned = load_refusals(REFUSALS)
-    orig_pixels = {}
     failures = []
     lines = [
         "## Strip checks",
@@ -319,6 +327,23 @@ def main():
         "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     notes = []
+    # Decoding is the slow part, so it runs in worker processes first: every original with an
+    # output, then every output whose original decodes. map raises if a worker dies.
+    names_of = {}
+    for mode in MODES:
+        out_dir = os.path.join(strip_dir, mode)
+        names_of[mode] = sorted(os.listdir(out_dir)) if os.path.isdir(out_dir) else []
+    with ProcessPoolExecutor(initializer=warnings.simplefilter, initargs=("ignore",)) as pool:
+
+        def decode_all(paths):
+            return dict(zip(paths, pool.map(decode, paths, chunksize=8)))
+
+        every = sorted({name for names in names_of.values() for name in names})
+        orig_pixels = decode_all([os.path.join(in_dir, name) for name in every])
+        out_pixels = decode_all([
+            os.path.join(strip_dir, mode, name) for mode in MODES for name in names_of[mode]
+            if orig_pixels[os.path.join(in_dir, name)][0] == "ok"
+        ])
     for mode in MODES:
         out_dir = os.path.join(strip_dir, mode)
         out = by_name(load_json(os.path.join(strip_dir, mode + ".json")))
@@ -342,8 +367,7 @@ def main():
             if not expected:
                 c["unexpected refusals"] += 1
                 failures.append((mode, name, "refused", cls))
-        names = sorted(os.listdir(out_dir)) if os.path.isdir(out_dir) else []
-        for name in names:
+        for name in names_of[mode]:
             c["outputs"] += 1
             fails = CHECKS[mode](orig.get(name, {}), out.get(name, {}))
             kind = container(os.path.join(in_dir, name))
@@ -358,20 +382,14 @@ def main():
             if fails:
                 c["tag failures"] += 1
                 failures += [(mode, name, "tags", f) for f in fails]
-            if name not in orig_pixels:
-                try:
-                    orig_pixels[name] = ("ok", frames(os.path.join(in_dir, name)))
-                except Exception as e:  # any decoder error: PIL cannot read the original
-                    orig_pixels[name] = ("skip", f"original not decodable ({type(e).__name__})")
-            state, want = orig_pixels[name]
-            if state == "skip":
-                skips[want] += 1
+            state, want = orig_pixels[os.path.join(in_dir, name)]
+            if state == "error":
+                skips[f"original not decodable ({want})"] += 1
                 continue
             c["pixel checked"] += 1
-            try:
-                got = frames(os.path.join(out_dir, name))
-            except Exception as e:
-                got = f"output not decodable ({type(e).__name__})"
+            state, got = out_pixels[os.path.join(out_dir, name)]
+            if state == "error":
+                got = f"output not decodable ({got})"
             if got == want:
                 c["identical"] += 1
             else:

@@ -123,7 +123,7 @@ FROM scratch AS parity-report
 COPY --from=parity /report /
 
 # The oracle example built for x86_64 reads every 8th input and strips it in all four modes; the
-# outputs are the reference trees for parity-arm64.
+# sha256 lists of the outputs are the reference for parity-arm64 (the outputs are not kept).
 FROM toolchain AS x86-ref
 COPY --from=deps /usr/local/cargo/registry /usr/local/cargo/registry
 COPY --from=deps /usr/local/cargo/git /usr/local/cargo/git
@@ -139,14 +139,19 @@ RUN --mount=type=cache,id=exif-target,target=/src/target,sharing=locked \
     && cargo build --locked --release --example oracle \
     && x=target/release/examples/oracle \
     && $x read /work/in /ref/x.jsonl \
-    && for m in all keep default orient1; do $x strip $m /work/in /ref/x-$m || exit 1; done
+    && for m in all keep default orient1; do \
+         $x strip $m /work/in /ref/x-$m \
+         && (cd /ref/x-$m && find . -type f -exec sha256sum {} + | LC_ALL=C sort -k2) > /ref/x-$m.sha256 \
+         && rm -rf /ref/x-$m || exit 1; \
+       done
 
-# The x86_64 reference trees as a build output (job parity-ref uploads them for parity-arm64).
+# The x86_64 reference files as a build output (job parity-ref uploads them for parity-arm64).
 FROM scratch AS x86-ref-out
 COPY --from=x86-ref /ref /
 
 # The same oracle example built natively for aarch64 reads the same inputs and strips them in all
-# four modes; the outputs must be byte-identical to the x86_64 trees of `x86-ref-out`. The workflow
+# four modes; the outputs must be byte-identical to the x86_64 ones: `x86-ref-out` has their sha256
+# lists, and the JSON lines and error lists in full. The workflow
 # passes them as the named build context `x86ref`. Outputs are deleted at the end of the RUN, so the
 # layer stays small.
 FROM native-arm64 AS parity-arm64
@@ -164,8 +169,9 @@ RUN --mount=type=bind,from=x86ref,target=/ref \
     && diff /ref/x.jsonl /out/a.jsonl && echo "read: $(wc -l < /ref/x.jsonl) lines, identical" \
     && for m in all keep default orient1; do \
          $a strip $m /work/in /out/a-$m \
-         && diff -r /ref/x-$m /out/a-$m && diff /ref/x-$m.errors /out/a-$m.errors \
-         && echo "strip $m: $(ls /ref/x-$m | wc -l) files, identical" || exit 1; \
+         && (cd /out/a-$m && find . -type f -exec sha256sum {} + | LC_ALL=C sort -k2) > /out/a-$m.sha256 \
+         && diff /ref/x-$m.sha256 /out/a-$m.sha256 && diff /ref/x-$m.errors /out/a-$m.errors \
+         && echo "strip $m: $(wc -l < /ref/x-$m.sha256) files, identical" || exit 1; \
        done \
     && rm -rf /out /work/in
 

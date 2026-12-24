@@ -2,6 +2,8 @@
 //! and checks it against `max_alloc`; the result does not depend on `max_threads`; the crate
 //! spawns no thread.
 
+mod common;
+
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::fmt::Write as _;
 use std::fs;
@@ -9,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+use common::chunk;
 use exif::{Error, Keep, Limit, Limits};
 
 // ---- counting allocator -------------------------------------------------------------------
@@ -149,30 +152,6 @@ fn jpeg(tiff: &[u8], xmp: &[u8], scan: usize) -> Vec<u8> {
     v.extend(segment(0xDA, &[1, 1, 0, 0, 63, 0]));
     v.resize(v.len() + scan, 0x55);
     v.extend_from_slice(&[0xFF, 0xD9]);
-    v
-}
-
-fn crc32(bytes: &[u8]) -> u32 {
-    let mut c = !0u32;
-    for &b in bytes {
-        c ^= u32::from(b);
-        for _ in 0..8 {
-            c = if c & 1 != 0 {
-                (c >> 1) ^ 0xEDB8_8320
-            } else {
-                c >> 1
-            };
-        }
-    }
-    !c
-}
-
-fn chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
-    let mut v = (data.len() as u32).to_be_bytes().to_vec();
-    v.extend_from_slice(kind);
-    v.extend_from_slice(data);
-    let crc = crc32(&v[4..]);
-    v.extend_from_slice(&crc.to_be_bytes());
     v
 }
 

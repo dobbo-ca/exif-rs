@@ -61,15 +61,27 @@ orc = [json.loads(l) for l in open(sys.argv[3], encoding="utf-8") if json.loads(
 json.dump({"exiftool": et, "oracle": orc}, open(sys.argv[4], "w", encoding="utf-8"), indent=1)
 ' "$report/read-mismatches.tsv" "$work/exiftool.json" "$work/oracle.jsonl" "$report/mismatch-records.json" || true
 
-for mode in all keep default orient1; do
-  "$oracle" strip "$mode" "$work/in" "$work/strip/$mode" || { echo "run.sh: oracle strip $mode failed" >&2; status=1; }
-  if [ -n "$(ls -A "$work/strip/$mode" 2>/dev/null)" ]; then
-    et "$work/strip/$mode" > "$work/strip/$mode.json" 2>> "$work/exiftool.stderr"
+# The four modes run at the same time, each with its own ExifTool stderr file; they are appended
+# to exiftool.stderr in mode order afterwards.
+strip_mode() {
+  st=0
+  "$oracle" strip "$1" "$work/in" "$work/strip/$1" || { echo "run.sh: oracle strip $1 failed" >&2; st=1; }
+  : > "$work/strip/$1.stderr"
+  if [ -n "$(ls -A "$work/strip/$1" 2>/dev/null)" ]; then
+    et "$work/strip/$1" > "$work/strip/$1.json" 2> "$work/strip/$1.stderr"
   else
-    echo '[]' > "$work/strip/$mode.json"
+    echo '[]' > "$work/strip/$1.json"
   fi
-  cp "$work/strip/$mode.errors" "$report/strip-$mode.errors" 2>/dev/null || true
+  cp "$work/strip/$1.errors" "$report/strip-$1.errors" 2>/dev/null || true
+  return "$st"
+}
+pids=
+for mode in all keep default orient1; do
+  strip_mode "$mode" &
+  pids="$pids $!"
 done
+for pid in $pids; do wait "$pid" || status=1; done
+for mode in all keep default orient1; do cat "$work/strip/$mode.stderr" >> "$work/exiftool.stderr"; done
 python3 "$here/strip_check.py" "$work/in" "$work/exiftool.json" "$work/strip" "$report" || status=1
 # Ultra HDR and Motion Photo files made in CI (no licensed sample exists), stripped and checked.
 python3 "$here/gainmap.py" "$exiftool" "$oracle" "$work/gainmap" "$report" || status=1
