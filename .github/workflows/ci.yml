@@ -1,8 +1,8 @@
 name: ci
 on:
-  pull_request: {}
   push:
     branches: [main]
+    paths-ignore: ['**.md', 'docs/**', 'LICENSE']
   workflow_dispatch: {}
   # pr.yml (/ci) passes the PR head.
   workflow_call:
@@ -25,10 +25,10 @@ jobs:
   # deflate-rs is private for now: a read-only GitHub App mints a read-only token for that
   # repo, and it reaches the build only as a BuildKit secret. The layers are saved to the Actions
   # cache (one scope per job; parity-ref only reads parity's).
-  # A PR and /ci need only `test`; arm64, parity, parity-ref and parity-arm64 run on main and on
-  # workflow_dispatch. A fork PR gets no secrets, so `test` skips there (and fails under /ci).
+  # /ci runs only `test`; arm64, parity, parity-ref and parity-arm64 run on main and on
+  # workflow_dispatch. A push to main does not repeat `test`: it builds only the `deps` stage and
+  # saves the cache that /ci reads. A fork PR gets no secrets, so `test` fails there.
   test:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -52,12 +52,11 @@ jobs:
         with:
           context: .
           file: .github/ci/Dockerfile
-          target: ci
+          target: ${{ github.event_name == 'push' && 'deps' || 'ci' }}
           push: false
           outputs: type=cacheonly
           cache-from: type=gha,scope=exif-rs-test
-          # Only main and dispatch runs export: a PR's cache is scoped to its ref, so no other PR
-          # could read it, and the export takes about two minutes. A /ci run only reads.
+          # Only main and dispatch runs export. A /ci run only reads.
           cache-to: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && 'type=gha,mode=max,scope=exif-rs-test' || '' }}
           secrets: |
             gh_token=${{ steps.app.outputs.token }}
