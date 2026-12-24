@@ -2,7 +2,7 @@
 
 There is no speed bar: the numbers are information only and never fail a job.
 
-`.github/workflows/bench.yml` (`workflow_dispatch` and push to `main`, not required) builds the CI
+`.github/workflows/bench.yml` (`workflow_dispatch`, and a push to `main` that changes what the bench reads; not required) builds the CI
 image and, on the parity corpus in one job, times:
 
 - ExifTool 13.64, wall time per file (process start included, which dominates for small files);
