@@ -1,9 +1,23 @@
 name: ci
-on: { pull_request: {}, push: { branches: [main] }, workflow_dispatch: {} }
+on:
+  pull_request: {}
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+  # pr.yml (/ci) passes the PR head.
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: true
+    secrets:
+      CI_READ_APP_KEY:
+        required: false
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # A /ci run has the default branch as its ref: key it by PR number.
+  group: ${{ github.workflow }}-${{ github.event.issue.number || github.ref }}
   cancel-in-progress: true
 jobs:
   # The checks run inside .github/ci/Dockerfile, built with docker buildx on GitHub-hosted runners:
@@ -11,15 +25,15 @@ jobs:
   # deflate-rs is private for now: a read-only GitHub App mints a read-only token for that
   # repo, and it reaches the build only as a BuildKit secret. The layers are saved to the Actions
   # cache (one scope per job; parity-ref only reads parity's).
-  # A PR needs only `test`; arm64, parity, parity-ref and parity-arm64 run on main and on
-  # workflow_dispatch. A fork PR gets no secrets, so `test` skips there.
+  # A PR and /ci need only `test`; arm64, parity, parity-ref and parity-arm64 run on main and on
+  # workflow_dispatch. A fork PR gets no secrets, so `test` skips there (and fails under /ci).
   test:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { lfs: false }
+        with: { ref: '${{ inputs.ref }}', lfs: false, persist-credentials: false }
       - id: app
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
@@ -43,19 +57,19 @@ jobs:
           outputs: type=cacheonly
           cache-from: type=gha,scope=exif-rs-test
           # Only main and dispatch runs export: a PR's cache is scoped to its ref, so no other PR
-          # could read it, and the export takes about two minutes.
-          cache-to: ${{ github.event_name != 'pull_request' && 'type=gha,mode=max,scope=exif-rs-test' || '' }}
+          # could read it, and the export takes about two minutes. A /ci run only reads.
+          cache-to: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && 'type=gha,mode=max,scope=exif-rs-test' || '' }}
           secrets: |
             gh_token=${{ steps.app.outputs.token }}
 
   # The whole suite on a native aarch64 runner.
   arm64:
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { lfs: false }
+        with: { ref: '${{ inputs.ref }}', lfs: false, persist-credentials: false }
       - id: app
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
@@ -85,12 +99,12 @@ jobs:
   # ExifTool 13.64 (the oracle) and examples/oracle.rs read and strip the same corpus; tests/parity/run.sh
   # compares them. The report is the artifact parity-report; the job fails when its status is not 0.
   parity:
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { lfs: false }
+        with: { ref: '${{ inputs.ref }}', lfs: false, persist-credentials: false }
       - id: app
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
@@ -129,12 +143,12 @@ jobs:
   # The x86_64 reference output of the oracle example (read and strip over every 8th input), for
   # parity-arm64.
   parity-ref:
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { lfs: false }
+        with: { ref: '${{ inputs.ref }}', lfs: false, persist-credentials: false }
       - id: app
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
@@ -171,13 +185,13 @@ jobs:
   # The oracle example built natively on an aarch64 runner gives output byte-identical to the
   # x86_64 output of parity-ref.
   parity-arm64:
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     needs: parity-ref
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { lfs: false }
+        with: { ref: '${{ inputs.ref }}', lfs: false, persist-credentials: false }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: parity-ref-x86
