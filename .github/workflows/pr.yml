@@ -12,7 +12,6 @@ jobs:
     with:
       runner: ubuntu-latest
 
-  # A fork PR gets no CI_READ_APP_KEY, so this fails there instead of passing untested code.
   test:
     needs: gate
     if: needs.gate.outputs.code == 'true'
@@ -23,8 +22,6 @@ jobs:
     uses: ./.github/workflows/ci.yml
     with:
       ref: ${{ needs.gate.outputs.sha }}
-    secrets:
-      CI_READ_APP_KEY: ${{ needs.gate.outputs.fork == 'false' && secrets.CI_READ_APP_KEY || '' }}
 
   semgrep:
     needs: gate
