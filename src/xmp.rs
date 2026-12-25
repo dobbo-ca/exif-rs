@@ -461,7 +461,15 @@ fn decode_text(raw: &[u8], out: &mut Vec<u8>) {
     let mut i = 0;
     while let Some(&b) = raw.get(i) {
         let rest = at(raw, i);
-        if rest.starts_with(b"<!--") {
+        if b != b'<' && b != b'&' {
+            // A run of plain text, copied at once.
+            let n = rest
+                .iter()
+                .position(|&c| c == b'<' || c == b'&')
+                .unwrap_or(rest.len());
+            out.extend_from_slice(rest.get(..n).unwrap_or_default());
+            i += n;
+        } else if rest.starts_with(b"<!--") {
             match find_seq(raw, i + 4, b"-->") {
                 Some(e) => i = e + 3,
                 None => break,
