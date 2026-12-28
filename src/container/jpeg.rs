@@ -126,7 +126,7 @@ impl<'a, 'b> Segments<'a, 'b> {
         let d = self.data;
         let mut i = from;
         loop {
-            let Some(off) = d.get(i..).and_then(|s| s.iter().position(|&b| b == 0xFF)) else {
+            let Some(off) = d.get(i..).and_then(find_ff) else {
                 return Ok(d.len());
             };
             i += off;
@@ -146,6 +146,16 @@ impl<'a, 'b> Segments<'a, 'b> {
             }
         }
     }
+}
+
+/// The offset of the first `FF`. Entropy data is most of a JPEG, so whole chunks are tested
+/// first: the fold has no early exit, and the compiler vectorizes it.
+fn find_ff(s: &[u8]) -> Option<usize> {
+    let (chunks, _) = s.as_chunks::<32>();
+    let has_ff = |c: &&[u8; 32]| c.iter().fold(false, |a, &b| a | (b == 0xFF));
+    let skip = 32 * chunks.iter().take_while(|c| !has_ff(c)).count();
+    let at = s[skip..].iter().position(|&b| b == 0xFF)?;
+    Some(skip + at)
 }
 
 struct Ext<'a> {
@@ -971,4 +981,21 @@ fn fix_mpf(
         mpf::patch(t, in_tiff, out_tiff, primary_len, &map);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::find_ff;
+
+    #[test]
+    fn find_ff_matches_position() {
+        for len in 0..100 {
+            let mut s = vec![0xFE; len];
+            assert_eq!(find_ff(&s), None);
+            for at in (0..len).rev() {
+                s[at] = 0xFF;
+                assert_eq!(find_ff(&s), Some(at));
+            }
+        }
+    }
 }
