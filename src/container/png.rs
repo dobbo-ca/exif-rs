@@ -290,7 +290,11 @@ fn profile_from(
     if !compressed {
         return raw_profile(body, cap, cap_limit, budget);
     }
-    let text_cap = cap.saturating_mul(2).saturating_add(1024);
+    // Two hex digits a byte, and the line breaks (ImageMagick: one per 36 bytes).
+    let text_cap = cap
+        .saturating_mul(2)
+        .saturating_add(cap / 16)
+        .saturating_add(1024);
     let Some(text) = inflate(body, text_cap, cap_limit, budget)? else {
         return Ok(None);
     };
@@ -398,9 +402,10 @@ fn profile_into(
     let exif_free = want.exif && raw.exif.is_none();
     let xmp_free = want.xmp && raw.xmp.is_none();
     let (free, cap, cap_limit) = match p {
+        // The `Exif\0\0` prefix is not part of the block; the length is checked again below.
         Profile::App1 => (
             exif_free || xmp_free,
-            limits.max_exif_bytes,
+            limits.max_exif_bytes.saturating_add(EXIF_PREFIX.len()),
             Limit::ExifBytes,
         ),
         Profile::Xmp => (xmp_free, limits.max_xmp_bytes, Limit::XmpBytes),
@@ -417,6 +422,14 @@ fn profile_into(
         Profile::Icc => raw.icc = Some(v),
         Profile::App1 => {
             let n = v.len();
+            let prefix = if v.starts_with(EXIF_PREFIX) {
+                EXIF_PREFIX.len()
+            } else {
+                0
+            };
+            if n - prefix > limits.max_exif_bytes {
+                return Err(Error::LimitExceeded(Limit::ExifBytes));
+            }
             if exif_free && v.starts_with(EXIF_PREFIX) {
                 v.drain(..EXIF_PREFIX.len()).for_each(drop);
                 raw.exif = Some(v);

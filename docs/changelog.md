@@ -13,6 +13,8 @@ Fixes:
   orientation that `read` reports.
 - `strip` with `keep.orientation` of a PNG looks at every EXIF block it drops, not only the
   first one.
+- A PNG raw profile of up to `max_exif_bytes` or `max_xmp_bytes` is no longer refused for the
+  line breaks of its compressed hex text, or for its `Exif\0\0` prefix.
 
 HEIF, HEIC and AVIF are read (read only), through isobmff.
 

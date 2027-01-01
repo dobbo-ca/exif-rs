@@ -226,13 +226,17 @@ pub fn adler32(data: &[u8]) -> u32 {
     (b << 16) | a
 }
 
-/// A zlib stream with one stored (uncompressed) deflate block; `data` is under 64 KiB.
+/// A zlib stream of stored (uncompressed) deflate blocks; `data` is not empty.
 pub fn zlib_stored(data: &[u8]) -> Vec<u8> {
-    let n = u16::try_from(data.len()).unwrap();
-    let mut v = vec![0x78, 0x01, 0x01];
-    v.extend_from_slice(&n.to_le_bytes());
-    v.extend_from_slice(&(!n).to_le_bytes());
-    v.extend_from_slice(data);
+    let mut v = vec![0x78, 0x01];
+    let mut blocks = data.chunks(65535).peekable();
+    while let Some(b) = blocks.next() {
+        v.push(u8::from(blocks.peek().is_none()));
+        let n = b.len() as u16;
+        v.extend_from_slice(&n.to_le_bytes());
+        v.extend_from_slice(&(!n).to_le_bytes());
+        v.extend_from_slice(b);
+    }
     v.extend_from_slice(&adler32(data).to_be_bytes());
     v
 }
