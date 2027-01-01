@@ -283,3 +283,27 @@ fn cancel() {
     let flag = AtomicBool::new(true);
     assert_eq!(extract(&f, &limits(), &flag), Err(Error::Cancelled));
 }
+
+// A block of exactly max_exif_bytes is read from compressed text too: the cap of the hex text
+// allows for its line breaks, and an `Exif\0\0` prefix does not count.
+#[test]
+fn compressed_raw_profile_of_max_exif_bytes() {
+    let mut t = t6();
+    t.resize(30_000, 0);
+    let mut big = t6();
+    big.resize(60_000, 0);
+    let prefixed = [b"Exif\0\0".as_slice(), &t].concat();
+    for (block, want) in [(&t, &t), (&big, &big), (&prefixed, &t)] {
+        let l = Limits {
+            max_exif_bytes: want.len(),
+            ..limits()
+        };
+        for c in [
+            text_profile("Raw profile type exif", block),
+            ztxt_profile("Raw profile type exif", block),
+        ] {
+            let raw = extract(&png_with(&[c]), &l, &no_cancel()).unwrap();
+            assert_eq!(raw.exif.as_ref(), Some(want));
+        }
+    }
+}

@@ -80,8 +80,8 @@ pub(crate) const MIN_EXIF_LEN: usize = 26;
 ///   `keep.unknown`), as stored and in place. From the first scan to the EOI of the primary
 ///   image the bytes are copied as they are. With `keep.trailing` the bytes after that EOI are
 ///   copied as they are, except, without `keep.mpf_images`, the MPF images (entries after the
-///   first whose bytes lie after the EOI, start with `FF D8` and do not overlap an image before
-///   them). The first MPF segment is fixed: the size of the primary image and the offsets of
+///   first whose bytes lie after the EOI, start with `FF D8` and do not overlap another such
+///   image; an image listed twice counts once). The first MPF segment is fixed: the size of the primary image and the offsets of
 ///   the images that moved. When bytes after the EOI are kept and the standard XMP packet
 ///   describes them (`hdrgm:Version`, a `Container:Directory`, the Motion Photo or MicroVideo
 ///   fields of `http://ns.google.com/photos/1.0/camera/`), a new XMP packet with only those
@@ -106,7 +106,8 @@ pub(crate) const MIN_EXIF_LEN: usize = 26;
 /// With `keep.orientation` the output has a new minimal EXIF block in the source byte order
 /// when an EXIF block that `strip` drops has a valid IFD0 Orientation: the first such block (in
 /// a JPEG an APP1 that `strip` drops as EXIF, the first `Exif\0\0` one read joined as
-/// [`extract`](crate::extract) gives it; in a WebP an `EXIF` chunk within the RIFF size, else
+/// [`extract`](crate::extract) gives it; in a PNG the block `extract` gives, else the first
+/// `eXIf` or raw EXIF profile chunk; in a WebP an `EXIF` chunk within the RIFF size, else
 /// one after it), so also one that [`read`](crate::read) does not report. In a simple WebP file
 /// the VP8X chunk is then added first, only when the bitstream header gives the size; a WebP
 /// whose RIFF data has no VP8X and no VP8 or VP8L gets no minimal EXIF.

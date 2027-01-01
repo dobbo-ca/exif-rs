@@ -290,7 +290,11 @@ fn profile_from(
     if !compressed {
         return raw_profile(body, cap, cap_limit, budget);
     }
-    let text_cap = cap.saturating_mul(2).saturating_add(1024);
+    // Two hex digits a byte, and the line breaks (ImageMagick: one per 36 bytes).
+    let text_cap = cap
+        .saturating_mul(2)
+        .saturating_add(cap / 16)
+        .saturating_add(1024);
     let Some(text) = inflate(body, text_cap, cap_limit, budget)? else {
         return Ok(None);
     };
@@ -398,9 +402,10 @@ fn profile_into(
     let exif_free = want.exif && raw.exif.is_none();
     let xmp_free = want.xmp && raw.xmp.is_none();
     let (free, cap, cap_limit) = match p {
+        // The `Exif\0\0` prefix is not part of the block; the length is checked again below.
         Profile::App1 => (
             exif_free || xmp_free,
-            limits.max_exif_bytes,
+            limits.max_exif_bytes.saturating_add(EXIF_PREFIX.len()),
             Limit::ExifBytes,
         ),
         Profile::Xmp => (xmp_free, limits.max_xmp_bytes, Limit::XmpBytes),
@@ -417,6 +422,14 @@ fn profile_into(
         Profile::Icc => raw.icc = Some(v),
         Profile::App1 => {
             let n = v.len();
+            let prefix = if v.starts_with(EXIF_PREFIX) {
+                EXIF_PREFIX.len()
+            } else {
+                0
+            };
+            if n - prefix > limits.max_exif_bytes {
+                return Err(Error::LimitExceeded(Limit::ExifBytes));
+            }
             if exif_free && v.starts_with(EXIF_PREFIX) {
                 v.drain(..EXIF_PREFIX.len()).for_each(drop);
                 raw.exif = Some(v);
@@ -434,6 +447,50 @@ fn profile_into(
         }
     }
     Ok(())
+}
+
+/// The minimal EXIF block for `keep.orientation`: from the block [`extract`] gives (`eXIf` wins
+/// over a raw profile) when it has a valid IFD0 Orientation, else from the first `eXIf` or raw
+/// EXIF profile chunk, in file order, that has one; `strip` drops them all.
+fn kept_orientation(
+    data: &[u8],
+    limits: &Limits,
+    budget: &Budget,
+) -> Result<Option<[u8; MIN_EXIF_LEN]>, Error> {
+    let first = extract(data, limits, budget, Want::EXIF)?.exif;
+    if let Some(t) = kept_exif(first, limits, budget)? {
+        return Ok(Some(t));
+    }
+    let mut chunks = Chunks::new(data, limits, budget);
+    while let Item::Chunk(c) = chunks.step()? {
+        let d = c.data(data);
+        let block = if c.kind == *b"eXIf" {
+            Some(capped_copy(
+                budget,
+                exif_body(d),
+                limits.max_exif_bytes,
+                Limit::ExifBytes,
+            )?)
+        } else if let Some((keyword, body, compressed)) = text_chunk(&c.kind, d)
+            && let Some(p @ Profile::App1) = profile_kind(keyword)
+        {
+            let mut raw = Raw {
+                container: Container::Png,
+                exif: None,
+                xmp: None,
+                xmp_extended: None,
+                icc: None,
+            };
+            profile_into(&mut raw, p, body, compressed, limits, budget, Want::EXIF)?;
+            raw.exif
+        } else {
+            None
+        };
+        if let Some(t) = kept_exif(block, limits, budget)? {
+            return Ok(Some(t));
+        }
+    }
+    Ok(None)
 }
 
 fn put_exif(out: &mut Vec<u8>, pending: &mut Option<[u8; MIN_EXIF_LEN]>) {
@@ -473,11 +530,7 @@ pub(crate) fn strip(
     budget: &Budget,
 ) -> Result<Vec<u8>, Error> {
     let mut pending = if keep.orientation {
-        kept_exif(
-            extract(data, limits, budget, Want::EXIF)?.exif,
-            limits,
-            budget,
-        )?
+        kept_orientation(data, limits, budget)?
     } else {
         None
     };
@@ -545,7 +598,8 @@ pub(crate) fn reset(data: &[u8], limits: &Limits, budget: &Budget) -> Result<Vec
     // A chunk is rewritten (and its CRC recomputed) only when a byte of its data changes.
     if let Some(c) = exif
         && out
-            .get_mut(c.dstart..c.dend)
+            // The block read parses: one `Exif\0\0` prefix is removed here, as in extract.
+            .get_mut(c.dend - exif_body(c.data(data)).len()..c.dend)
             .is_some_and(reset_exif_in_place)
     {
         fix_crc(&mut out, c.start, c.dend);

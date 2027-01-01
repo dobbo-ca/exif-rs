@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+Fixes:
+
+- `strip` without `keep.mpf_images` kept an MPF image, with its metadata, when two MP entries
+  named it.
+- `reset_orientation` of a WebP whose RIFF size does not count the pad byte of the last chunk
+  added a second pad byte, and a following `strip` could then keep EXIF that came after it. An
+  XMP orientation that is already `1` is no longer rewritten.
+- `reset_orientation` of a PNG or WebP EXIF block with a doubled `Exif\0\0` prefix changes the
+  orientation that `read` reports.
+- `strip` with `keep.orientation` of a PNG looks at every EXIF block it drops, not only the
+  first one.
+- A PNG raw profile of up to `max_exif_bytes` or `max_xmp_bytes` is no longer refused for the
+  line breaks of its compressed hex text, or for its `Exif\0\0` prefix.
+
 HEIF, HEIC and AVIF are read (read only), through isobmff.
 
 - `read`, `extract` and `detect` accept whole HEIF, HEIC and AVIF files (an `ftyp` box with a

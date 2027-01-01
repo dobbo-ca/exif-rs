@@ -1141,3 +1141,74 @@ fn reset_orientation_value_inside_ifd0_directory_is_idempotent() {
     assert_eq!(once, twice);
     assert_eq!(once, file);
 }
+
+// A RIFF size that does not count the pad byte of the last chunk: reset adds no second one, so
+// the chunks after the RIFF data stay where strip reads them.
+#[test]
+fn webp_reset_with_an_uncounted_pad_byte() {
+    for value in ["1", "6", " 6"] {
+        let mut x = xmp_attr(value);
+        if x.len() % 2 == 0 {
+            x.push(' ');
+        }
+        let mut f = webp(&[vp8x(0x0C, 16, 8), vp8l(), riff_chunk(b"XMP ", x.as_bytes())]);
+        let riff = u32::try_from(f.len() - 8 - 1).unwrap();
+        f[4..8].copy_from_slice(&riff.to_le_bytes());
+        // The pad byte is absent.
+        let short = &f[..f.len() - 1].to_vec();
+        f.extend(riff_chunk(b"EXIF", &tiff(false, &[ascii(0x010F, "GPS")])));
+
+        let has = |f: &[u8]| f.windows(3).any(|w| w == b"GPS");
+        assert!(!has(&run_strip(&f, Keep::default())), "{value:?}");
+        let out = run_reset(&f);
+        assert!(!has(&run_strip(&out, Keep::default())), "{value:?}");
+        if value == "1" {
+            assert_eq!(out, f);
+            assert_eq!(&run_reset(short), short);
+        } else {
+            for g in [out, run_reset(short)] {
+                let raw = extract(&g, &limits(), &no_cancel()).unwrap();
+                let xmp = raw.xmp.unwrap();
+                let want = x.replace(&format!("=\"{value}\""), "=\"1\"");
+                assert_eq!(xmp, want.as_bytes(), "{value:?}");
+            }
+        }
+    }
+}
+
+// read removes a doubled `Exif\0\0` prefix, so reset reaches the orientation behind it.
+#[test]
+fn reset_with_a_doubled_exif_prefix() {
+    let d = [&b"Exif\0\0Exif\0\0"[..], &min_exif(false, 6)].concat();
+    let p = png_with(&[chunk(b"eXIf", &d)]);
+    let w = webp(&[vp8x(0x08, 16, 8), vp8l(), riff_chunk(b"EXIF", &d)]);
+    for f in [p, w] {
+        assert_eq!(orientation_of(&f), Some(6));
+        let out = run_reset(&f);
+        assert_eq!(orientation_of(&out), Some(1));
+        assert_eq!(out.len(), f.len());
+        if out.starts_with(&PNG_SIG) {
+            assert!(png_chunks(&out).iter().all(|c| c.2), "CRC");
+        }
+    }
+}
+
+// The first block with a valid orientation wins, not only the block `read` reports.
+#[test]
+fn png_orientation_from_a_later_exif_block() {
+    let t = min_exif(false, 6);
+    let none = tiff(false, &[ascii(0x010F, "Cam")]);
+    let exif = |b: &[u8]| chunk(b"eXIf", b);
+    let text = |b: &[u8]| text_profile("Raw profile type exif", &[b"Exif\0\0", b].concat());
+    let cases = [
+        vec![exif(&none), exif(&t)],
+        vec![exif(b"garbage!"), exif(&t)],
+        vec![text(&t), exif(&none)],
+        vec![text(&none), text(&t)],
+        vec![exif(&none), ztxt_profile("Raw profile type APP1", &t)],
+    ];
+    for (i, extra) in cases.iter().enumerate() {
+        let out = run_strip(&png_with(extra), ORIENTATION);
+        assert_eq!(out, png_with(&[exif(&t)]), "case {i}");
+    }
+}

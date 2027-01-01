@@ -249,7 +249,8 @@ Orientation (only it: a new minimal EXIF block in the source byte order: TIFF he
 one SHORT entry 0x0112, next IFD 0), from the first EXIF block strip drops that has a valid IFD0
 Orientation: in a JPEG the APP1 segments strip drops as EXIF, in order (the first `Exif\0\0` one
 read joined with its continuation segments, as `extract` gives it; any other from the TIFF header
-after its `Exif\0` and one byte), in a WebP the `EXIF` chunks within the RIFF size, then those
+after its `Exif\0` and one byte), in a PNG the block `extract` gives, then the `eXIf` and raw
+EXIF profile chunks in file order, in a WebP the `EXIF` chunks within the RIFF size, then those
 after it. So it can come from a block `read` does not report (an `EXIF\0\0` or `xxExif\0\0`
 APP1, an `EXIF` chunk after a WebP's RIFF size). `Keep.icc` keeps the ICC profile bytes as stored.
 `Keep.unknown` keeps the JPEG APPn segments and the PNG and WebP chunks that are not known
@@ -275,7 +276,7 @@ it) the MPF images among them (JPEG only). The image data bytes are never change
 - **JPEG after the EOI** (`keep.trailing`): the bytes are copied as they are, except, without
   `keep.mpf_images`, the MPF images: the entries after the first of the first APP2 `MPF\0` of the
   header whose range (the TIFF header after `MPF\0` plus the offset, the size) lies after the
-  EOI, starts with `FF D8` and overlaps no other such range. Without `keep.trailing` nothing
+  EOI, starts with `FF D8` and overlaps no other such range (equal ranges count as one). Without `keep.trailing` nothing
   after the EOI stays, the MPF segment and the new XMP packet neither.
 - **MPF fix-up** (src/container/mpf.rs): the rewrite records where each run of copied input
   bytes went (an offset map charged to the budget, a few entries per kept segment). In the
