@@ -545,7 +545,8 @@ pub(crate) fn reset(data: &[u8], limits: &Limits, budget: &Budget) -> Result<Vec
     // A chunk is rewritten (and its CRC recomputed) only when a byte of its data changes.
     if let Some(c) = exif
         && out
-            .get_mut(c.dstart..c.dend)
+            // The block read parses: one `Exif\0\0` prefix is removed here, as in extract.
+            .get_mut(c.dend - exif_body(c.data(data)).len()..c.dend)
             .is_some_and(reset_exif_in_place)
     {
         fix_crc(&mut out, c.start, c.dend);

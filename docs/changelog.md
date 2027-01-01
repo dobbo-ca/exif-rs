@@ -9,6 +9,8 @@ Fixes:
 - `reset_orientation` of a WebP whose RIFF size does not count the pad byte of the last chunk
   added a second pad byte, and a following `strip` could then keep EXIF that came after it. An
   XMP orientation that is already `1` is no longer rewritten.
+- `reset_orientation` of a PNG or WebP EXIF block with a doubled `Exif\0\0` prefix changes the
+  orientation that `read` reports.
 
 HEIF, HEIC and AVIF are read (read only), through isobmff.
 

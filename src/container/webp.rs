@@ -335,7 +335,8 @@ pub(crate) fn reset(data: &[u8], limits: &Limits, budget: &Budget) -> Result<Vec
     let mut out = out_vec(budget, data.len())?;
     out.extend_from_slice(data);
     if let Some(c) = exif
-        && let Some(block) = out.get_mut(c.dstart..c.dend)
+        // The block read parses: one `Exif\0\0` prefix is removed here, as in extract.
+        && let Some(block) = out.get_mut(c.dend - exif_body(c.data(data)).len()..c.dend)
     {
         reset_exif_in_place(block);
     }

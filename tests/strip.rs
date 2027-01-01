@@ -1175,3 +1175,20 @@ fn webp_reset_with_an_uncounted_pad_byte() {
         }
     }
 }
+
+// read removes a doubled `Exif\0\0` prefix, so reset reaches the orientation behind it.
+#[test]
+fn reset_with_a_doubled_exif_prefix() {
+    let d = [&b"Exif\0\0Exif\0\0"[..], &min_exif(false, 6)].concat();
+    let p = png_with(&[chunk(b"eXIf", &d)]);
+    let w = webp(&[vp8x(0x08, 16, 8), vp8l(), riff_chunk(b"EXIF", &d)]);
+    for f in [p, w] {
+        assert_eq!(orientation_of(&f), Some(6));
+        let out = run_reset(&f);
+        assert_eq!(orientation_of(&out), Some(1));
+        assert_eq!(out.len(), f.len());
+        if out.starts_with(&PNG_SIG) {
+            assert!(png_chunks(&out).iter().all(|c| c.2), "CRC");
+        }
+    }
+}
