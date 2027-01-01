@@ -249,7 +249,8 @@ Orientation (only it: a new minimal EXIF block in the source byte order: TIFF he
 one SHORT entry 0x0112, next IFD 0), from the first EXIF block strip drops that has a valid IFD0
 Orientation: in a JPEG the APP1 segments strip drops as EXIF, in order (the first `Exif\0\0` one
 read joined with its continuation segments, as `extract` gives it; any other from the TIFF header
-after its `Exif\0` and one byte), in a WebP the `EXIF` chunks within the RIFF size, then those
+after its `Exif\0` and one byte), in a PNG the block `extract` gives, then the `eXIf` and raw
+EXIF profile chunks in file order, in a WebP the `EXIF` chunks within the RIFF size, then those
 after it. So it can come from a block `read` does not report (an `EXIF\0\0` or `xxExif\0\0`
 APP1, an `EXIF` chunk after a WebP's RIFF size). `Keep.icc` keeps the ICC profile bytes as stored.
 `Keep.unknown` keeps the JPEG APPn segments and the PNG and WebP chunks that are not known

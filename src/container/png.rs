@@ -436,6 +436,50 @@ fn profile_into(
     Ok(())
 }
 
+/// The minimal EXIF block for `keep.orientation`: from the block [`extract`] gives (`eXIf` wins
+/// over a raw profile) when it has a valid IFD0 Orientation, else from the first `eXIf` or raw
+/// EXIF profile chunk, in file order, that has one; `strip` drops them all.
+fn kept_orientation(
+    data: &[u8],
+    limits: &Limits,
+    budget: &Budget,
+) -> Result<Option<[u8; MIN_EXIF_LEN]>, Error> {
+    let first = extract(data, limits, budget, Want::EXIF)?.exif;
+    if let Some(t) = kept_exif(first, limits, budget)? {
+        return Ok(Some(t));
+    }
+    let mut chunks = Chunks::new(data, limits, budget);
+    while let Item::Chunk(c) = chunks.step()? {
+        let d = c.data(data);
+        let block = if c.kind == *b"eXIf" {
+            Some(capped_copy(
+                budget,
+                exif_body(d),
+                limits.max_exif_bytes,
+                Limit::ExifBytes,
+            )?)
+        } else if let Some((keyword, body, compressed)) = text_chunk(&c.kind, d)
+            && let Some(p @ Profile::App1) = profile_kind(keyword)
+        {
+            let mut raw = Raw {
+                container: Container::Png,
+                exif: None,
+                xmp: None,
+                xmp_extended: None,
+                icc: None,
+            };
+            profile_into(&mut raw, p, body, compressed, limits, budget, Want::EXIF)?;
+            raw.exif
+        } else {
+            None
+        };
+        if let Some(t) = kept_exif(block, limits, budget)? {
+            return Ok(Some(t));
+        }
+    }
+    Ok(None)
+}
+
 fn put_exif(out: &mut Vec<u8>, pending: &mut Option<[u8; MIN_EXIF_LEN]>) {
     if let Some(t) = pending.take() {
         out.extend_from_slice(&[0, 0, 0, 26]);
@@ -473,11 +517,7 @@ pub(crate) fn strip(
     budget: &Budget,
 ) -> Result<Vec<u8>, Error> {
     let mut pending = if keep.orientation {
-        kept_exif(
-            extract(data, limits, budget, Want::EXIF)?.exif,
-            limits,
-            budget,
-        )?
+        kept_orientation(data, limits, budget)?
     } else {
         None
     };

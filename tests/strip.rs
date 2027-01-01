@@ -1192,3 +1192,23 @@ fn reset_with_a_doubled_exif_prefix() {
         }
     }
 }
+
+// The first block with a valid orientation wins, not only the block `read` reports.
+#[test]
+fn png_orientation_from_a_later_exif_block() {
+    let t = min_exif(false, 6);
+    let none = tiff(false, &[ascii(0x010F, "Cam")]);
+    let exif = |b: &[u8]| chunk(b"eXIf", b);
+    let text = |b: &[u8]| text_profile("Raw profile type exif", &[b"Exif\0\0", b].concat());
+    let cases = [
+        vec![exif(&none), exif(&t)],
+        vec![exif(b"garbage!"), exif(&t)],
+        vec![text(&t), exif(&none)],
+        vec![text(&none), text(&t)],
+        vec![exif(&none), ztxt_profile("Raw profile type APP1", &t)],
+    ];
+    for (i, extra) in cases.iter().enumerate() {
+        let out = run_strip(&png_with(extra), ORIENTATION);
+        assert_eq!(out, png_with(&[exif(&t)]), "case {i}");
+    }
+}

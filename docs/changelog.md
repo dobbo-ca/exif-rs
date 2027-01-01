@@ -11,6 +11,8 @@ Fixes:
   XMP orientation that is already `1` is no longer rewritten.
 - `reset_orientation` of a PNG or WebP EXIF block with a doubled `Exif\0\0` prefix changes the
   orientation that `read` reports.
+- `strip` with `keep.orientation` of a PNG looks at every EXIF block it drops, not only the
+  first one.
 
 HEIF, HEIC and AVIF are read (read only), through isobmff.
 
