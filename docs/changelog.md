@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+Fixes:
+
+- `strip` without `keep.mpf_images` kept an MPF image, with its metadata, when two MP entries
+  named it.
+
 HEIF, HEIC and AVIF are read (read only), through isobmff.
 
 - `read`, `extract` and `detect` accept whole HEIF, HEIC and AVIF files (an `ftyp` box with a

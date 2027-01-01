@@ -623,3 +623,27 @@ fn hostile_mpf_and_directory() {
         }
     }
 }
+
+// Two MP entries that name the same image are one image, not two that overlap.
+#[test]
+fn mpf_image_listed_twice_is_dropped() {
+    let second = jpeg(&[app1_exif(&tiff(false, &[ascii(0x010F, "SECRET")]))]);
+    for be in [false, true] {
+        for copies in [1, 2] {
+            let build = |off| {
+                let mut ents = vec![(0, 0, 0)];
+                ents.resize(1 + copies, (0, second.len() as u32, off));
+                jpeg(&[mpf_seg(be, &ents)])
+            };
+            // Offsets count from the TIFF header: SOI 2, marker 2, length 2, "MPF\0" 4.
+            let len = build(0).len();
+            let file = [build(len as u32 - 10), second.clone()].concat();
+            let keep = Keep {
+                mpf_images: false,
+                ..Keep::default()
+            };
+            let out = strip(&file, keep, &limits(), &no_cancel()).unwrap();
+            assert_eq!(out, jpeg(&[]), "be={be} copies={copies}");
+        }
+    }
+}

@@ -275,7 +275,7 @@ it) the MPF images among them (JPEG only). The image data bytes are never change
 - **JPEG after the EOI** (`keep.trailing`): the bytes are copied as they are, except, without
   `keep.mpf_images`, the MPF images: the entries after the first of the first APP2 `MPF\0` of the
   header whose range (the TIFF header after `MPF\0` plus the offset, the size) lies after the
-  EOI, starts with `FF D8` and overlaps no other such range. Without `keep.trailing` nothing
+  EOI, starts with `FF D8` and overlaps no other such range (equal ranges count as one). Without `keep.trailing` nothing
   after the EOI stays, the MPF segment and the new XMP packet neither.
 - **MPF fix-up** (src/container/mpf.rs): the rewrite records where each run of copied input
   bytes went (an offset map charged to the budget, a few entries per kept segment). In the

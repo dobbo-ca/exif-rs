@@ -636,7 +636,9 @@ fn tail_of(data: &[u8], keep: Keep, limits: &Limits, budget: &Budget) -> Result<
             }
         }
         // An image that overlaps another one is not dropped.
-        dropped.sort_unstable_by_key(|r| r.start);
+        // Two entries with the same range are one image.
+        dropped.sort_unstable_by_key(|r| (r.start, r.end));
+        dropped.dedup();
         let mut max_end = 0;
         for i in 0..dropped.len() {
             let next = dropped.get(i + 1).map(|n| n.start);
