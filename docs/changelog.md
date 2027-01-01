@@ -6,6 +6,9 @@ Fixes:
 
 - `strip` without `keep.mpf_images` kept an MPF image, with its metadata, when two MP entries
   named it.
+- `reset_orientation` of a WebP whose RIFF size does not count the pad byte of the last chunk
+  added a second pad byte, and a following `strip` could then keep EXIF that came after it. An
+  XMP orientation that is already `1` is no longer rewritten.
 
 HEIF, HEIC and AVIF are read (read only), through isobmff.
 

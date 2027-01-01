@@ -339,18 +339,24 @@ pub(crate) fn reset(data: &[u8], limits: &Limits, budget: &Budget) -> Result<Vec
     {
         reset_exif_in_place(block);
     }
-    if let Some((c, span)) = xmp {
+    // A value that is already "1" leaves the chunk as it is.
+    if let Some((c, span)) = xmp.filter(|(_, s)| data.get(s.clone()) != Some(&b"1"[..])) {
         let old_size = c.dend - c.dstart;
         let new_size = old_size - span.len() + 1;
         let old_pad = c.end - c.dend;
-        let new_pad = new_size & 1;
+        // The pad byte of an odd chunk that ends at an odd RIFF size is there but not counted:
+        // strip and ExifTool skip it, so no second one is added.
+        let uncounted = old_pad == 0 && old_size & 1 == 1 && c.dend < data.len();
+        let new_pad = if uncounted { 0 } else { new_size & 1 };
         let size = u32::try_from(new_size).map_err(|_| Error::Malformed("webp chunk size"))?;
         splice_one(&mut out, span);
         if let Some(d) = out.get_mut(c.start + 4..c.start + 8) {
             d.copy_from_slice(&size.to_le_bytes());
         }
         let pad_at = c.dstart + new_size;
-        if old_pad == 1 && new_pad == 0 && pad_at < out.len() {
+        // An uncounted pad byte goes when the new size is even.
+        let had_pad = old_pad == 1 || (uncounted && new_size & 1 == 0);
+        if had_pad && new_pad == 0 && pad_at < out.len() {
             out.remove(pad_at);
         } else if old_pad == 0 && new_pad == 1 && pad_at <= out.len() {
             out.insert(pad_at, 0);

@@ -1141,3 +1141,37 @@ fn reset_orientation_value_inside_ifd0_directory_is_idempotent() {
     assert_eq!(once, twice);
     assert_eq!(once, file);
 }
+
+// A RIFF size that does not count the pad byte of the last chunk: reset adds no second one, so
+// the chunks after the RIFF data stay where strip reads them.
+#[test]
+fn webp_reset_with_an_uncounted_pad_byte() {
+    for value in ["1", "6", " 6"] {
+        let mut x = xmp_attr(value);
+        if x.len() % 2 == 0 {
+            x.push(' ');
+        }
+        let mut f = webp(&[vp8x(0x0C, 16, 8), vp8l(), riff_chunk(b"XMP ", x.as_bytes())]);
+        let riff = u32::try_from(f.len() - 8 - 1).unwrap();
+        f[4..8].copy_from_slice(&riff.to_le_bytes());
+        // The pad byte is absent.
+        let short = &f[..f.len() - 1].to_vec();
+        f.extend(riff_chunk(b"EXIF", &tiff(false, &[ascii(0x010F, "GPS")])));
+
+        let has = |f: &[u8]| f.windows(3).any(|w| w == b"GPS");
+        assert!(!has(&run_strip(&f, Keep::default())), "{value:?}");
+        let out = run_reset(&f);
+        assert!(!has(&run_strip(&out, Keep::default())), "{value:?}");
+        if value == "1" {
+            assert_eq!(out, f);
+            assert_eq!(&run_reset(short), short);
+        } else {
+            for g in [out, run_reset(short)] {
+                let raw = extract(&g, &limits(), &no_cancel()).unwrap();
+                let xmp = raw.xmp.unwrap();
+                let want = x.replace(&format!("=\"{value}\""), "=\"1\"");
+                assert_eq!(xmp, want.as_bytes(), "{value:?}");
+            }
+        }
+    }
+}
