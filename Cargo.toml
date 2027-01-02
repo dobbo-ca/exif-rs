@@ -9,6 +9,6 @@ publish = false
 
 [dependencies]
 # zlib inflate for PNG zTXt and compressed iTXt chunks (docs/dependencies.md).
-deflate = { git = "https://github.com/dobbo-ca/deflate-rs", rev = "211232f521f4378efd74f224df2fc05213cec94a" }
+deflate = { git = "https://github.com/dobbo-ca/deflate-rs", rev = "f18e5ab07997522a8e77b7e275de79e57e76f77a" }
 # The item graph of HEIF, HEIC and AVIF files (docs/dependencies.md). Public repository.
-isobmff = { git = "https://github.com/dobbo-ca/isobmff-rs", rev = "18ad8443e018bde0e2f4aacefe0349da49c94c84" }
+isobmff = { git = "https://github.com/dobbo-ca/isobmff-rs", rev = "3234df9063cacce1d728731a526167957c205960" }

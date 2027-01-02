@@ -28,8 +28,8 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "deflate"
-version = "0.1.0"
-source = "git+https://github.com/dobbo-ca/deflate-rs?rev=211232f521f4378efd74f224df2fc05213cec94a#211232f521f4378efd74f224df2fc05213cec94a"
+version = "0.2.0"
+source = "git+https://github.com/dobbo-ca/deflate-rs?rev=f18e5ab07997522a8e77b7e275de79e57e76f77a#f18e5ab07997522a8e77b7e275de79e57e76f77a"
 
 [[package]]
 name = "exif"
@@ -67,7 +67,7 @@ dependencies = [
 [[package]]
 name = "isobmff"
 version = "0.1.0"
-source = "git+https://github.com/dobbo-ca/isobmff-rs?rev=18ad8443e018bde0e2f4aacefe0349da49c94c84#18ad8443e018bde0e2f4aacefe0349da49c94c84"
+source = "git+https://github.com/dobbo-ca/isobmff-rs?rev=3234df9063cacce1d728731a526167957c205960#3234df9063cacce1d728731a526167957c205960"
 
 [[package]]
 name = "jobserver"
